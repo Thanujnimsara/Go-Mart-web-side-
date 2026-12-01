@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gomart-cache-v2';
+const CACHE_NAME = 'gomart-cache-v3';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -34,20 +34,35 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
 
-  // Avoid caching cross-origin tile servers or hot-reload dev scripts
+  // Never intercept Firebase or cross-origin APIs (except OpenStreetMap tiles)
   if (url.origin !== self.location.origin && !url.hostname.includes('tile.openstreetmap.org')) {
     return;
   }
 
+  // Network-first for HTML navigation so app updates arrive immediately
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match('./') || caches.match('./index.html'))
+    );
+    return;
+  }
+
+  // Cache-first with background refresh for static assets (images, JS/CSS bundles)
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
-        // Fetch in background to update cache
         fetch(event.request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {
@@ -70,12 +85,7 @@ self.addEventListener('fetch', (event) => {
           });
           return response;
         })
-        .catch(() => {
-          // Fallback to offline index if navigation
-          if (event.request.mode === 'navigate') {
-            return caches.match('./');
-          }
-        });
+        .catch(() => undefined);
     })
   );
 });
