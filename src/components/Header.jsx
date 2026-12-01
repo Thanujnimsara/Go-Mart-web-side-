@@ -19,6 +19,7 @@ export default function Header({
   cartTotal = 0,
   onOpenCart,
   onOpenLocationModal,
+  onOpenAuthModal,
   currentLocation,
   searchQuery,
   onSearchChange,
@@ -197,15 +198,34 @@ export default function Header({
         {/* Right CTA Actions */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           
-          {/* User Profile Pill */}
-          <div className="hidden md:flex items-center gap-2 px-2.5 py-1.5 rounded-2xl bg-slate-100/70 border border-slate-200/60 text-xs">
-            <div className="w-6 h-6 rounded-full bg-[#36A84C] text-white flex items-center justify-center font-bold text-[11px]">
-              {currentUser?.name?.charAt(0) || 'U'}
+          {/* Customer Account / Login Pill */}
+          <button
+            onClick={() => {
+              sound.playClick();
+              onOpenAuthModal && onOpenAuthModal();
+            }}
+            className={`flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-2xl border text-xs transition cursor-pointer ${
+              currentUser
+                ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-900'
+                : 'bg-[#36A84C]/10 hover:bg-[#36A84C]/20 border-[#36A84C]/30 text-[#36A84C] font-bold'
+            }`}
+            title={currentUser ? `Signed in as @${currentUser.username}` : 'Customer Login / Register'}
+          >
+            <div className="w-6 h-6 rounded-full bg-[#36A84C] text-white flex items-center justify-center font-bold text-[11px] shrink-0">
+              {currentUser?.name?.charAt(0)?.toUpperCase() || <User className="w-3.5 h-3.5" />}
             </div>
-            <span className="font-semibold text-slate-800 max-w-[100px] truncate">
-              {currentUser?.name?.split(' ')[0] || 'Customer'}
+            <div className="hidden md:flex flex-col items-start leading-none text-left">
+              <span className="font-bold text-slate-800 max-w-[110px] truncate">
+                {currentUser ? currentUser.name.split(' ')[0] : 'Customer Login'}
+              </span>
+              <span className="text-[10px] text-slate-500">
+                {currentUser ? `@${currentUser.username}` : 'Sign In / Register'}
+              </span>
+            </div>
+            <span className="md:hidden font-bold text-xs">
+              {currentUser ? currentUser.name.split(' ')[0] : 'Login'}
             </span>
-          </div>
+          </button>
 
           {/* Cart Button */}
           {activeView === 'store' && (

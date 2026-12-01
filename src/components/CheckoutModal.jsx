@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   X, 
   MapPin, 
@@ -27,23 +27,45 @@ export default function CheckoutModal({
   currentUser,
   onOrderSuccess,
   onOpenLocationModal,
+  onOpenAuthModal,
 }) {
-  if (!isOpen) return null;
-
   const [customerInfo, setCustomerInfo] = useState({
-    name: currentUser?.name || 'Sunil Wickramasinghe',
-    phone: currentUser?.phone || '+94 77 123 4567',
-    email: currentUser?.email || 'sunil.w@gmail.com',
-    houseNo: currentLocation?.houseNo || '',
-    landmark: currentLocation?.landmark || '',
-    deliveryNotes: currentLocation?.deliveryNotes || '',
+    username: currentUser?.username || '',
+    name: currentUser?.name || '',
+    phone: currentUser?.phone || '',
+    altPhone: currentUser?.altPhone || '',
+    email: currentUser?.email || '',
+    houseNo: currentUser?.houseNo || currentLocation?.houseNo || '',
+    streetAddress: currentUser?.streetAddress || '',
+    city: currentUser?.city || currentLocation?.city || '',
+    landmark: currentUser?.landmark || currentLocation?.landmark || '',
+    deliveryNotes: currentUser?.deliveryNotes || currentLocation?.deliveryNotes || '',
   });
+
+  useEffect(() => {
+    if (isOpen) {
+      setCustomerInfo({
+        username: currentUser?.username || '',
+        name: currentUser?.name || '',
+        phone: currentUser?.phone || '',
+        altPhone: currentUser?.altPhone || '',
+        email: currentUser?.email || '',
+        houseNo: currentLocation?.houseNo || currentUser?.houseNo || '',
+        streetAddress: currentUser?.streetAddress || '',
+        city: currentLocation?.city || currentUser?.city || '',
+        landmark: currentLocation?.landmark || currentUser?.landmark || '',
+        deliveryNotes: currentLocation?.deliveryNotes || currentUser?.deliveryNotes || '',
+      });
+    }
+  }, [isOpen, currentUser, currentLocation]);
 
   const [paymentMethod, setPaymentMethod] = useState('cod'); // 'cod' or 'bank'
   const [bankSlipUploaded, setBankSlipUploaded] = useState(false);
   const [slipFileName, setSlipFileName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  if (!isOpen) return null;
 
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const deliveryFee = subtotal >= 3500 ? 0 : 250;
@@ -79,18 +101,23 @@ export default function CheckoutModal({
 
       const orderPayload = {
         customer: {
+          username: customerInfo.username || currentUser?.username || '',
           name: customerInfo.name,
           phone: customerInfo.phone,
+          altPhone: customerInfo.altPhone,
           email: customerInfo.email,
         },
         location: {
           lat: currentLocation.coords.lat,
           lng: currentLocation.coords.lng,
-          formattedAddress: currentLocation.formattedAddress,
+          formattedAddress:
+            currentLocation.formattedAddress ||
+            [customerInfo.houseNo, customerInfo.streetAddress, customerInfo.city].filter(Boolean).join(', '),
+          streetAddress: customerInfo.streetAddress,
           houseNo: customerInfo.houseNo,
           landmark: customerInfo.landmark,
           notes: customerInfo.deliveryNotes,
-          city: currentLocation.city || 'Colombo',
+          city: customerInfo.city || currentLocation.city || 'Colombo',
         },
         items: cart.map((item) => ({
           id: item.id,
@@ -261,10 +288,28 @@ export default function CheckoutModal({
 
           {/* 2. Customer Contact Details */}
           <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3">
-            <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-              <User className="w-4 h-4 text-[#36A84C]" />
-              Customer Details & Direct Rider Contact
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <User className="w-4 h-4 text-[#36A84C]" />
+                Customer Details & Direct Rider Contact
+              </h3>
+              {currentUser ? (
+                <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                  @{currentUser.username}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAuthModal && onOpenAuthModal();
+                  }}
+                  className="text-[11px] font-bold text-[#F69B19] hover:underline cursor-pointer"
+                >
+                  Login / Register Account
+                </button>
+              )}
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
@@ -276,7 +321,7 @@ export default function CheckoutModal({
                   value={customerInfo.name}
                   onChange={(e) => setCustomerInfo({ ...customerInfo, name: e.target.value })}
                   required
-                  placeholder="e.g., Sunil Wickramasinghe"
+                  placeholder="e.g., Kamal Bandara"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:ring-2 focus:ring-[#36A84C] outline-none font-medium"
                 />
               </div>
@@ -291,6 +336,32 @@ export default function CheckoutModal({
                   onChange={(e) => setCustomerInfo({ ...customerInfo, phone: e.target.value })}
                   required
                   placeholder="e.g., +94 77 123 4567"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:ring-2 focus:ring-[#36A84C] outline-none font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  WhatsApp / Backup Phone
+                </label>
+                <input
+                  type="tel"
+                  value={customerInfo.altPhone}
+                  onChange={(e) => setCustomerInfo({ ...customerInfo, altPhone: e.target.value })}
+                  placeholder="Optional backup number"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:ring-2 focus:ring-[#36A84C] outline-none font-medium"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Street / Village & City
+                </label>
+                <input
+                  type="text"
+                  value={customerInfo.streetAddress}
+                  onChange={(e) => setCustomerInfo({ ...customerInfo, streetAddress: e.target.value })}
+                  placeholder="Street / Road / City"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:ring-2 focus:ring-[#36A84C] outline-none font-medium"
                 />
               </div>

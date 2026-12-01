@@ -161,12 +161,20 @@ export default function DigitalInvoice({ order, onClose }) {
               <h4 className="font-bold text-slate-900 uppercase tracking-wider text-[11px] text-slate-500">
                 Customer Information
               </h4>
-              <div className="font-black text-sm text-slate-900">{order.customer.name}</div>
+              <div className="font-black text-sm text-slate-900">
+                {order.customer.name}
+                {order.customer.username && (
+                  <span className="ml-1.5 text-[11px] font-bold text-[#36A84C]">@{order.customer.username}</span>
+                )}
+              </div>
               <div className="flex items-center gap-1.5 text-slate-600 font-medium">
                 <Phone className="w-3.5 h-3.5 text-[#36A84C]" />
                 <a href={`tel:${order.customer.phone}`} className="hover:underline text-slate-900 font-bold">
                   {order.customer.phone}
                 </a>
+                {order.customer.altPhone && (
+                  <span className="text-[11px] text-slate-500">• {order.customer.altPhone}</span>
+                )}
               </div>
               {order.customer.email && (
                 <div className="text-slate-500">{order.customer.email}</div>

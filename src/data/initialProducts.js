@@ -46,6 +46,15 @@ export const CATEGORIES = [
     color: '#F69B19',
     description: 'Bread, beverages, snacks & cleaning supplies',
   },
+  {
+    id: 'adult18',
+    name: '18+',
+    sinhalaName: 'වයස 18+ භාණ්ඩ',
+    icon: 'ShieldAlert',
+    color: '#EF4444',
+    restricted18: true,
+    description: 'Age-restricted items (18+ age verification required)',
+  },
 ];
 
 export const INITIAL_PRODUCTS = [
@@ -880,5 +889,37 @@ export const INITIAL_PRODUCTS = [
     discountPercent: 0,
     description: 'Pro-fluoride and active micro-calcium for maximum cavity protection.',
     popular: true,
+  },
+
+  // ==========================================
+  // 6. 18+ RESTRICTED SECTION (වයස 18+ භාණ්ඩ)
+  // ==========================================
+  {
+    id: 'p-59',
+    name: 'High-Caffeine Energy Drink (250ml)',
+    sinhalaName: 'ශක්තිජනක පානය (18+)',
+    category: 'adult18',
+    price: 650,
+    unit: '250 ml can',
+    image: './products/p-59.jpg',
+    inStock: true,
+    stockCount: 30,
+    discountPercent: 0,
+    description: 'High-caffeine energy beverage for adults (18+ age verification required).',
+    popular: true,
+  },
+  {
+    id: 'p-60',
+    name: 'Windproof Metal Jet Lighter',
+    sinhalaName: 'ලයිටරය (18+)',
+    category: 'adult18',
+    price: 350,
+    unit: '1 unit',
+    image: './products/p-60.jpg',
+    inStock: true,
+    stockCount: 40,
+    discountPercent: 0,
+    description: 'Refillable windproof gas flame lighter for kitchen, BBQ, and adult utility use (18+ only).',
+    popular: false,
   },
 ];

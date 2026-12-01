@@ -55,6 +55,7 @@ const PRESET_GROCERY_PHOTOS = [
 export default function AdminDashboard({
   orders = [],
   products = [],
+  customers = [],
   onUpdateOrderStatus,
   onUpdateProductStock,
   onSaveProduct,
@@ -405,6 +406,16 @@ export default function AdminDashboard({
             >
               Live Orders & Dispatch ({orders.length})
             </button>
+            <button
+              onClick={() => setActiveTab('customers')}
+              className={`px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+                activeTab === 'customers'
+                  ? 'bg-slate-900 text-white shadow-md'
+                  : 'bg-white text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              Registered Customers ({customers.length})
+            </button>
           </div>
         </div>
 
@@ -725,18 +736,34 @@ export default function AdminDashboard({
                           <div className="font-bold text-slate-900 uppercase text-[11px] text-slate-400">
                             Customer & Delivery
                           </div>
-                          <div className="font-bold text-slate-900 text-sm">{order.customer.name}</div>
+                          <div className="font-bold text-slate-900 text-sm flex items-center gap-1.5 flex-wrap">
+                            <span>{order.customer.name}</span>
+                            {order.customer.username && (
+                              <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full">
+                                @{order.customer.username}
+                              </span>
+                            )}
+                          </div>
                           
-                          <div className="flex items-center gap-1.5 font-bold text-[#36A84C]">
+                          <div className="flex items-center gap-1.5 font-bold text-[#36A84C] flex-wrap">
                             <Phone className="w-3.5 h-3.5" />
                             <a href={`tel:${order.customer.phone}`} className="hover:underline">
                               {order.customer.phone} (Click to Call)
                             </a>
+                            {order.customer.altPhone && (
+                              <span className="text-[11px] text-slate-500 font-semibold">
+                                • Alt: {order.customer.altPhone}
+                              </span>
+                            )}
                           </div>
+                          {order.customer.email && (
+                            <div className="text-[11px] text-slate-500">{order.customer.email}</div>
+                          )}
 
                           <div className="pt-1 space-y-0.5">
                             <div className="font-semibold text-slate-800">
                               {order.location.houseNo ? `${order.location.houseNo}, ` : ''}
+                              {order.location.streetAddress ? `${order.location.streetAddress}, ` : ''}
                               {order.location.formattedAddress}
                             </div>
                             <div className="text-[11px] text-slate-500 font-mono">
@@ -850,6 +877,87 @@ export default function AdminDashboard({
               )}
             </div>
 
+          </div>
+        )}
+
+        {/* TAB 3: REGISTERED CUSTOMERS DIRECTORY (FULL DELIVERY DETAILS) */}
+        {activeTab === 'customers' && (
+          <div className="bg-white rounded-3xl p-5 border border-slate-200/90 shadow-sm space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div>
+                <h2 className="text-base font-black text-slate-900">
+                  Registered Customers & Full Delivery Details ({customers.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  All customer profiles synced from Firebase Cloud with full phone & doorstep delivery addresses
+                </p>
+              </div>
+            </div>
+
+            {customers.length === 0 ? (
+              <div className="py-12 text-center text-slate-400 text-xs space-y-1">
+                <p className="font-bold text-slate-600 text-sm">No registered customers yet</p>
+                <p>When customers sign up on the storefront, their complete delivery profiles appear here live.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                {customers.map((cust) => (
+                  <div
+                    key={cust.username || cust.id}
+                    className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-2 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-black text-slate-900 text-sm">{cust.name}</div>
+                        <span className="inline-block text-[10px] font-bold bg-[#36A84C]/10 text-[#36A84C] px-2 py-0.5 rounded-full mt-0.5">
+                          @{cust.username}
+                        </span>
+                      </div>
+                      <a
+                        href={`tel:${cust.phone}`}
+                        className="px-2.5 py-1.5 rounded-xl bg-[#36A84C] text-white font-bold text-[11px] flex items-center gap-1 hover:bg-[#2d8d3f]"
+                      >
+                        <Phone className="w-3 h-3" />
+                        <span>Call</span>
+                      </a>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-slate-600 pt-1">
+                      <div>
+                        <strong>Phone:</strong> {cust.phone}
+                      </div>
+                      {cust.altPhone && (
+                        <div>
+                          <strong>WhatsApp / Alt:</strong> {cust.altPhone}
+                        </div>
+                      )}
+                      {cust.email && (
+                        <div className="sm:col-span-2">
+                          <strong>Email:</strong> {cust.email}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="bg-white p-2.5 rounded-xl border border-slate-200/80 space-y-1 text-slate-700">
+                      <div>
+                        <strong>Address:</strong>{' '}
+                        {[cust.houseNo, cust.streetAddress, cust.city].filter(Boolean).join(', ')}
+                      </div>
+                      {cust.landmark && (
+                        <div>
+                          <strong>Landmark:</strong> {cust.landmark}
+                        </div>
+                      )}
+                      {cust.deliveryNotes && (
+                        <div className="text-amber-800">
+                          <strong>Notes:</strong> {cust.deliveryNotes}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -1345,6 +1453,7 @@ function ProductEditModal({ product, onClose, onSave, onDelete }) {
                 <option value="meat">Meat & Seafood (මස්, මාළු, බිත්තර)</option>
                 <option value="dairy">Dairy & Milk Powder (කිරිපිටි, කිරි)</option>
                 <option value="household">Bakery & Household (බේකරි, පිරිසිදුකාරක)</option>
+                <option value="adult18">18+ Store (වයස 18+ භාණ්ඩ)</option>
               </select>
             </div>
 

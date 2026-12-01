@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -19,6 +20,7 @@ const STORAGE_KEYS = {
   ORDERS: 'gomart_orders_v1',
   CART: 'gomart_cart_v1',
   USER: 'gomart_user_v1',
+  CUSTOMERS: 'gomart_customers_v1',
   LOCATION: 'gomart_location_v1',
 };
 
@@ -136,11 +138,32 @@ const localListeners = new Set();
 
 let currentDbVersion = 0;
 let backendAvailable = null; // null = unknown, true = dev middleware active, false = static host
-let cloudStatus = isFirebaseConfigured() ? 'connecting' : 'unconfigured'; // 'connecting' | 'connected' | 'error' | 'unconfigured'
+let cloudStatus = isFirebaseConfigured() ? 'connecting' : 'unconfigured';
 let cloudSeedAttempted = false;
 let cloudOrdersSeedAttempted = false;
 
-// Strip undefined keys recursively because Firestore rejects undefined values
+// Hash password using Web Crypto SHA-256 (with safe fallback on non-HTTPS local LAN)
+async function hashPassword(password) {
+  const input = `gomart_sl_salt:${String(password)}`;
+  if (typeof window !== 'undefined' && window.crypto?.subtle) {
+    try {
+      const encoded = new TextEncoder().encode(input);
+      const hashBuffer = await window.crypto.subtle.digest('SHA-256', encoded);
+      return Array.from(new Uint8Array(hashBuffer))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    } catch {
+      // fallback below
+    }
+  }
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `fnv1a_${(h >>> 0).toString(16)}`;
+}
+
 function sanitizeForFirestore(value) {
   if (Array.isArray(value)) {
     return value.map(sanitizeForFirestore);
@@ -157,7 +180,6 @@ function sanitizeForFirestore(value) {
   return value;
 }
 
-// Keep deterministic product ordering (p-1 .. p-58, newer custom items first or last consistently)
 function sortProducts(list) {
   return [...list].sort((a, b) => {
     const aOrder = typeof a.sortOrder === 'number' ? a.sortOrder : null;
@@ -170,6 +192,12 @@ function sortProducts(list) {
     if (aNum && !bNum) return 1;
     return String(a.id || '').localeCompare(String(b.id || ''));
   });
+}
+
+function stripSensitiveUserFields(customer) {
+  if (!customer) return null;
+  const { passwordHash: _ignored, ...safeProfile } = customer;
+  return safeProfile;
 }
 
 export const DataStore = {
@@ -432,35 +460,231 @@ export const DataStore = {
     this.broadcastEvent({ type: 'CART_UPDATED', payload: [] });
   },
 
-  // --- USER PROFILE ---
+  // --- CUSTOMER ACCOUNTS & AUTHENTICATION ---
   getUser() {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.USER);
+      if (data) {
+        const parsed = JSON.parse(data);
+        if (parsed && parsed.username) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  },
+
+  saveUser(user) {
+    if (!user) {
+      localStorage.removeItem(STORAGE_KEYS.USER);
+      this.broadcastEvent({ type: 'USER_UPDATED', payload: null });
+      return null;
+    }
+    const safeUser = stripSensitiveUserFields(user);
+    localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(safeUser));
+    this.broadcastEvent({ type: 'USER_UPDATED', payload: safeUser });
+    return safeUser;
+  },
+
+  getCustomers() {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.CUSTOMERS);
       if (data) return JSON.parse(data);
     } catch {
       // ignore storage errors
     }
-    const defaultUser = {
-      id: 'usr-default',
-      name: 'Sunil Wickramasinghe',
-      phone: '+94 77 123 4567',
-      email: 'sunil.w@gmail.com',
-      savedAddresses: [
-        {
-          id: 'addr-home',
-          title: 'Home (Colombo 03)',
-          address: 'No. 45, Alfred House Gardens, Colombo 03',
-          lat: 6.8984,
-          lng: 79.8552,
-        },
-      ],
-    };
-    localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(defaultUser));
-    return defaultUser;
+    return [];
   },
 
-  saveUser(user) {
-    localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(user));
+  saveCustomersCache(list) {
+    localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(list));
+  },
+
+  async registerCustomer(form) {
+    const username = String(form.username || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!username || username.length < 3) {
+      throw new Error('Username must be at least 3 characters (no spaces).');
+    }
+    if (!form.password || form.password.length < 4) {
+      throw new Error('Password must be at least 4 characters.');
+    }
+    if (!form.name?.trim() || !form.phone?.trim() || !form.streetAddress?.trim() || !form.city?.trim()) {
+      throw new Error('Please fill in all required customer and delivery address details.');
+    }
+
+    const passwordHash = await hashPassword(form.password);
+    const localCustomers = this.getCustomers();
+    if (localCustomers.some((c) => c.username === username)) {
+      throw new Error(`Username "@${username}" is already taken. Please log in or choose another username.`);
+    }
+
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        const existingSnap = await getDoc(doc(db, 'customers', username));
+        if (existingSnap.exists()) {
+          throw new Error(`Username "@${username}" is already registered. Please sign in with your password.`);
+        }
+      } catch (err) {
+        if (err.message?.includes('already registered')) throw err;
+        console.warn('Firestore customer check skipped:', err);
+      }
+    }
+
+    const fullAddressLine = [form.houseNo?.trim(), form.streetAddress?.trim(), form.city?.trim()]
+      .filter(Boolean)
+      .join(', ');
+
+    const newCustomer = {
+      id: `cust-${username}`,
+      username,
+      name: form.name.trim(),
+      phone: form.phone.trim(),
+      altPhone: (form.altPhone || '').trim(),
+      email: (form.email || '').trim(),
+      houseNo: (form.houseNo || '').trim(),
+      streetAddress: form.streetAddress.trim(),
+      city: form.city.trim(),
+      landmark: (form.landmark || '').trim(),
+      deliveryNotes: (form.deliveryNotes || '').trim(),
+      fullAddress: fullAddressLine,
+      passwordHash,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (db) {
+      await setDoc(doc(db, 'customers', username), sanitizeForFirestore(newCustomer));
+    }
+
+    const updatedCustomers = [newCustomer, ...localCustomers.filter((c) => c.username !== username)];
+    this.saveCustomersCache(updatedCustomers);
+    this.broadcastEvent({ type: 'CUSTOMERS_SYNCED', payload: updatedCustomers.map(stripSensitiveUserFields) }, true);
+
+    const safeSession = this.saveUser(newCustomer);
+    this.applyCustomerDetailsToLocation(safeSession);
+    return safeSession;
+  },
+
+  async loginCustomer(identifier, password) {
+    const cleanId = String(identifier || '').trim().toLowerCase();
+    if (!cleanId || !password) {
+      throw new Error('Please enter both username and password.');
+    }
+
+    const inputHash = await hashPassword(password);
+    let matchedCustomer = null;
+
+    // 1. Check Firestore first (cloud source of truth across devices)
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        const directSnap = await getDoc(doc(db, 'customers', cleanId.replace(/\s+/g, '')));
+        if (directSnap.exists()) {
+          matchedCustomer = { ...directSnap.data(), id: directSnap.id };
+        } else {
+          const allSnap = await getDocs(collection(db, 'customers'));
+          allSnap.forEach((d) => {
+            const c = d.data();
+            if (
+              c.username === cleanId ||
+              (c.phone && c.phone.replace(/\s+/g, '').toLowerCase() === cleanId.replace(/\s+/g, '')) ||
+              (c.email && c.email.toLowerCase() === cleanId)
+            ) {
+              matchedCustomer = { ...c, id: d.id };
+            }
+          });
+        }
+      } catch (err) {
+        console.warn('Firestore login lookup fallback to local:', err);
+      }
+    }
+
+    // 2. Fallback to local customer cache
+    if (!matchedCustomer) {
+      const localCustomers = this.getCustomers();
+      matchedCustomer = localCustomers.find(
+        (c) =>
+          c.username === cleanId ||
+          (c.phone && c.phone.replace(/\s+/g, '').toLowerCase() === cleanId.replace(/\s+/g, '')) ||
+          (c.email && c.email.toLowerCase() === cleanId)
+      );
+    }
+
+    if (!matchedCustomer) {
+      throw new Error('Account not found. Please check your username or register as a new customer.');
+    }
+
+    if (matchedCustomer.passwordHash !== inputHash) {
+      throw new Error('Incorrect password. Please try again.');
+    }
+
+    // Update lastLogin in Firestore silently
+    if (db) {
+      try {
+        await updateDoc(doc(db, 'customers', matchedCustomer.username), {
+          lastLoginAt: new Date().toISOString(),
+        });
+      } catch {
+        // ignore non-critical timestamp update
+      }
+    }
+
+    const safeSession = this.saveUser(matchedCustomer);
+    this.applyCustomerDetailsToLocation(safeSession);
+    return safeSession;
+  },
+
+  async updateCustomerProfile(updates) {
+    const current = this.getUser();
+    if (!current?.username) return null;
+
+    const merged = {
+      ...current,
+      ...updates,
+      fullAddress: [updates.houseNo ?? current.houseNo, updates.streetAddress ?? current.streetAddress, updates.city ?? current.city]
+        .filter(Boolean)
+        .join(', '),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        await setDoc(doc(db, 'customers', current.username), sanitizeForFirestore(merged), { merge: true });
+      } catch (err) {
+        console.warn('Firestore customer profile update failed:', err);
+      }
+    }
+
+    const localCustomers = this.getCustomers().map((c) =>
+      c.username === current.username ? { ...c, ...merged } : c
+    );
+    this.saveCustomersCache(localCustomers);
+    const safeSession = this.saveUser(merged);
+    this.applyCustomerDetailsToLocation(safeSession);
+    return safeSession;
+  },
+
+  logoutCustomer() {
+    this.saveUser(null);
+  },
+
+  applyCustomerDetailsToLocation(customer) {
+    if (!customer) return;
+    const currentLoc = this.getLocation();
+    const updatedLoc = {
+      ...currentLoc,
+      houseNo: customer.houseNo || currentLoc.houseNo || '',
+      landmark: customer.landmark || currentLoc.landmark || '',
+      deliveryNotes: customer.deliveryNotes || currentLoc.deliveryNotes || '',
+      city: customer.city || currentLoc.city || '',
+      formattedAddress:
+        currentLoc.formattedAddress ||
+        customer.fullAddress ||
+        [customer.streetAddress, customer.city].filter(Boolean).join(', '),
+    };
+    this.saveLocation(updatedLoc);
   },
 
   // --- LOCATION PERMISSION & STORED GPS ---
@@ -662,6 +886,24 @@ export const DataStore = {
       }
     );
 
+    // 3. Real-time Registered Customers Directory Listener (for Admin & multi-device profile lookup)
+    onSnapshot(
+      collection(db, 'customers'),
+      (snapshot) => {
+        const cloudCustomers = snapshot.docs
+          .map((d) => ({ ...d.data(), id: d.id }))
+          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        this.saveCustomersCache(cloudCustomers);
+        this.broadcastEvent(
+          { type: 'CUSTOMERS_SYNCED', payload: cloudCustomers.map(stripSensitiveUserFields) },
+          true
+        );
+      },
+      (err) => {
+        console.warn('Firestore customers listener error:', err);
+      }
+    );
+
     return true;
   },
 
@@ -679,7 +921,6 @@ export const DataStore = {
     }
   },
 
-  // Initial Sync from local dev server (when running Vite dev middleware without Firebase)
   async syncFromServer() {
     if (backendAvailable === false || isFirebaseConfigured()) return null;
     try {

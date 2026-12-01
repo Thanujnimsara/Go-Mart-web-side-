@@ -1,5 +1,5 @@
 import React from 'react';
-import { Store, Wheat, Carrot, Fish, Milk, Sparkles } from 'lucide-react';
+import { Store, Wheat, Carrot, Fish, Milk, Sparkles, ShieldAlert, Lock } from 'lucide-react';
 import { CATEGORIES } from '../data/initialProducts';
 import { sound } from '../services/sound';
 
@@ -10,9 +10,15 @@ const ICON_MAP = {
   Fish,
   Milk,
   Sparkles,
+  ShieldAlert,
 };
 
-export default function CategoryNav({ activeCategory, onSelectCategory, productCounts = {} }) {
+export default function CategoryNav({
+  activeCategory,
+  onSelectCategory,
+  productCounts = {},
+  ageVerified18 = false,
+}) {
   return (
     <div className="w-full bg-white border-b border-slate-200/70 py-3 shadow-2xs">
       <div className="max-w-7xl mx-auto px-4">
@@ -22,6 +28,7 @@ export default function CategoryNav({ activeCategory, onSelectCategory, productC
           {CATEGORIES.map((cat) => {
             const Icon = ICON_MAP[cat.icon] || Store;
             const isActive = activeCategory === cat.id;
+            const isRestricted18 = Boolean(cat.restricted18);
             const count = productCounts[cat.id] ?? 0;
 
             return (
@@ -32,37 +39,69 @@ export default function CategoryNav({ activeCategory, onSelectCategory, productC
                   onSelectCategory(cat.id);
                 }}
                 className={`flex items-center gap-2.5 px-3.5 py-2 rounded-2xl whitespace-nowrap transition-all duration-200 shrink-0 cursor-pointer select-none ${
-                  isActive
+                  isRestricted18
+                    ? isActive
+                      ? 'bg-red-600 text-white shadow-md shadow-red-600/25 scale-[1.02] font-bold'
+                      : 'bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 font-bold'
+                    : isActive
                     ? 'bg-[#36A84C] text-white shadow-md shadow-[#36A84C]/20 scale-[1.02] font-bold'
                     : 'bg-slate-100/80 hover:bg-slate-200/70 text-slate-700 font-semibold'
                 }`}
               >
                 <div
                   className={`p-1.5 rounded-xl ${
-                    isActive ? 'bg-white/20 text-white' : 'bg-white text-[#36A84C] shadow-2xs'
+                    isRestricted18
+                      ? isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-white text-red-600 shadow-2xs'
+                      : isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-white text-[#36A84C] shadow-2xs'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
+                  {isRestricted18 && !ageVerified18 ? (
+                    <Lock className="w-4 h-4" />
+                  ) : (
+                    <Icon className="w-4 h-4" />
+                  )}
                 </div>
 
                 <div className="text-left leading-tight">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs">{cat.name}</span>
-                    {count > 0 && (
+                    {isRestricted18 ? (
                       <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                        className={`text-[10px] px-1.5 py-0.2 rounded-full font-black ${
                           isActive
                             ? 'bg-white/25 text-white'
-                            : 'bg-slate-200 text-slate-600'
+                            : 'bg-red-600 text-white'
                         }`}
                       >
-                        {count}
+                        {ageVerified18 ? count : 'LOCKED'}
                       </span>
+                    ) : (
+                      count > 0 && (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                            isActive
+                              ? 'bg-white/25 text-white'
+                              : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      )
                     )}
                   </div>
                   <div
                     className={`text-[10px] font-normal truncate max-w-[120px] ${
-                      isActive ? 'text-white/85' : 'text-slate-400'
+                      isRestricted18
+                        ? isActive
+                          ? 'text-white/85'
+                          : 'text-red-500'
+                        : isActive
+                        ? 'text-white/85'
+                        : 'text-slate-400'
                     }`}
                   >
                     {cat.sinhalaName}

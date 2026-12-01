@@ -9,6 +9,8 @@ import DigitalInvoice from './components/DigitalInvoice';
 import AdminDashboard from './components/AdminDashboard';
 import DeliveryRiderDashboard from './components/DeliveryRiderDashboard';
 import PWAInstallBanner from './components/PWAInstallBanner';
+import CustomerAuthModal from './components/CustomerAuthModal';
+import AgeVerificationModal from './components/AgeVerificationModal';
 import { DataStore } from './services/dataStore';
 import { sound } from './services/sound';
 import { 
@@ -33,6 +35,7 @@ export default function App() {
   // Core Data State
   const [products, setProducts] = useState(() => DataStore.getProducts());
   const [orders, setOrders] = useState(() => DataStore.getOrders());
+  const [customers, setCustomers] = useState(() => DataStore.getCustomers());
   const [cart, setCart] = useState(() => DataStore.getCart());
   const [currentUser, setCurrentUser] = useState(() => DataStore.getUser());
   const [currentLocation, setCurrentLocation] = useState(() => DataStore.getLocation());
@@ -44,12 +47,24 @@ export default function App() {
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [activeInvoiceOrder, setActiveInvoiceOrder] = useState(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authPromptReason, setAuthPromptReason] = useState('');
+  const [pendingCheckoutAfterAuth, setPendingCheckoutAfterAuth] = useState(false);
+  const [ageVerified18, setAgeVerified18] = useState(false);
+  const [isAgeModalOpen, setIsAgeModalOpen] = useState(false);
+  const [ageDeniedNotice, setAgeDeniedNotice] = useState(false);
 
-  // Check if location prompt should open on initial launch
+  // Check if customer login or location prompt should open on initial launch
   useEffect(() => {
+    const user = DataStore.getUser();
     const loc = DataStore.getLocation();
+    if (!user) {
+      const timer = setTimeout(() => {
+        setIsAuthModalOpen(true);
+      }, 450);
+      return () => clearTimeout(timer);
+    }
     if (!loc || loc.status === 'prompt' || !loc.coords) {
-      // Small timeout for smooth initial load animation
       const timer = setTimeout(() => {
         setIsLocationModalOpen(true);
       }, 700);
@@ -82,6 +97,10 @@ export default function App() {
         setCart(event.payload);
       } else if (event.type === 'LOCATION_UPDATED') {
         setCurrentLocation(event.payload);
+      } else if (event.type === 'CUSTOMERS_SYNCED') {
+        setCustomers(event.payload);
+      } else if (event.type === 'USER_UPDATED') {
+        setCurrentUser(event.payload);
       }
     });
 
@@ -185,26 +204,49 @@ export default function App() {
     setProducts(updatedList);
   };
 
-  // Filtered products calculation
+  // Category selection with strict 18+ age gate
+  const handleSelectCategory = (catId) => {
+    setAgeDeniedNotice(false);
+    if (catId === 'adult18' && !ageVerified18) {
+      setIsAgeModalOpen(true);
+      return;
+    }
+    setActiveCategory(catId);
+  };
+
+  // Filtered products calculation (18+ items strictly hidden unless verified & selected)
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
-      const matchesCategory =
-        activeCategory === 'all' || p.category === activeCategory;
+      const isAdultItem = p.category === 'adult18';
+
+      if (isAdultItem) {
+        if (activeCategory !== 'adult18' || !ageVerified18) {
+          return false;
+        }
+      } else if (activeCategory === 'adult18') {
+        return false;
+      } else if (activeCategory !== 'all' && p.category !== activeCategory) {
+        return false;
+      }
+
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
         p.name.toLowerCase().includes(q) ||
         p.sinhalaName?.toLowerCase().includes(q) ||
         p.description?.toLowerCase().includes(q);
-      return matchesCategory && matchesSearch;
+      return matchesSearch;
     });
-  }, [products, activeCategory, searchQuery]);
+  }, [products, activeCategory, searchQuery, ageVerified18]);
 
-  // Product counts per category
+  // Product counts per category (All Items strictly excludes 18+ items)
   const productCounts = useMemo(() => {
-    const counts = { all: products.length };
+    const counts = { all: 0 };
     products.forEach((p) => {
       counts[p.category] = (counts[p.category] || 0) + 1;
+      if (p.category !== 'adult18') {
+        counts.all += 1;
+      }
     });
     return counts;
   }, [products]);
@@ -224,6 +266,11 @@ export default function App() {
         cartTotal={cartTotal}
         onOpenCart={() => setIsCartOpen(true)}
         onOpenLocationModal={() => setIsLocationModalOpen(true)}
+        onOpenAuthModal={() => {
+          setAuthPromptReason('');
+          setPendingCheckoutAfterAuth(false);
+          setIsAuthModalOpen(true);
+        }}
         currentLocation={currentLocation}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -263,9 +310,30 @@ export default function App() {
             {/* Category Navigation Carousel */}
             <CategoryNav
               activeCategory={activeCategory}
-              onSelectCategory={setActiveCategory}
+              onSelectCategory={handleSelectCategory}
               productCounts={productCounts}
+              ageVerified18={ageVerified18}
             />
+
+            {/* Age Restriction Notice Banner (if user selected NO on 18+ prompt) */}
+            {ageDeniedNotice && (
+              <div className="max-w-7xl mx-auto px-4 pt-4">
+                <div className="bg-red-50 border border-red-200 text-red-800 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs font-bold">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>
+                      Access Denied: 18+ items cannot be viewed by customers under 18. (වයස අවුරුදු 18ට අඩු අයට මෙම භාණ්ඩ බැලිය නොහැක.)
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setAgeDeniedNotice(false)}
+                    className="text-red-500 hover:text-red-700 font-black px-2 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Storefront Hero Banner */}
             <div className="max-w-7xl mx-auto px-4 pt-4 sm:pt-6">
@@ -314,6 +382,8 @@ export default function App() {
                   <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
                     {activeCategory === 'all'
                       ? 'Daily Essentials & Fresh Groceries'
+                      : activeCategory === 'adult18'
+                      ? '18+ Store (වයස 18+ සීමිත භාණ්ඩ)'
                       : productCounts[activeCategory]
                       ? `${activeCategory.toUpperCase()} Items`
                       : 'Category Products'}
@@ -403,6 +473,7 @@ export default function App() {
           <AdminDashboard
             orders={orders}
             products={products}
+            customers={customers}
             onUpdateOrderStatus={handleUpdateOrderStatus}
             onUpdateProductStock={handleUpdateProductStock}
             onSaveProduct={handleSaveProduct}
@@ -435,10 +506,71 @@ export default function App() {
         onClearCart={handleClearCart}
         onProceedToCheckout={() => {
           setIsCartOpen(false);
-          setIsCheckoutOpen(true);
+          if (!currentUser) {
+            setPendingCheckoutAfterAuth(true);
+            setAuthPromptReason(
+              'Please log in or create a customer account with your full delivery details before placing your order. (ඇණවුම් කිරීමට පෙර ලොගින් වන්න)'
+            );
+            setIsAuthModalOpen(true);
+          } else {
+            setIsCheckoutOpen(true);
+          }
         }}
         currentLocation={currentLocation}
         onOpenLocationModal={() => setIsLocationModalOpen(true)}
+      />
+
+      {/* Customer Login / Registration / Profile Modal */}
+      <CustomerAuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => {
+          setIsAuthModalOpen(false);
+          setAuthPromptReason('');
+          setPendingCheckoutAfterAuth(false);
+        }}
+        currentUser={currentUser}
+        requireAuthMessage={authPromptReason}
+        onAuthSuccess={(user, keepModalOpen = false) => {
+          setCurrentUser(user);
+          setCurrentLocation(DataStore.getLocation());
+          setAuthPromptReason('');
+          if (!keepModalOpen) {
+            setIsAuthModalOpen(false);
+            const loc = DataStore.getLocation();
+            if (pendingCheckoutAfterAuth) {
+              setPendingCheckoutAfterAuth(false);
+              if (loc?.status === 'granted' && loc?.coords) {
+                setIsCheckoutOpen(true);
+              } else {
+                setIsLocationModalOpen(true);
+              }
+            } else if (!loc || loc.status === 'prompt' || !loc.coords) {
+              setIsLocationModalOpen(true);
+            }
+          }
+        }}
+        onLogout={() => {
+          setCurrentUser(null);
+        }}
+      />
+
+      {/* 18+ Age Verification Modal */}
+      <AgeVerificationModal
+        isOpen={isAgeModalOpen}
+        onConfirmYes={() => {
+          setAgeVerified18(true);
+          setAgeDeniedNotice(false);
+          setIsAgeModalOpen(false);
+          setActiveCategory('adult18');
+        }}
+        onConfirmNo={() => {
+          setAgeVerified18(false);
+          setIsAgeModalOpen(false);
+          setAgeDeniedNotice(true);
+          if (activeCategory === 'adult18') {
+            setActiveCategory('all');
+          }
+        }}
       />
 
       {/* Mandatory Location Modal */}
@@ -459,6 +591,10 @@ export default function App() {
         currentUser={currentUser}
         onOrderSuccess={handleOrderSuccess}
         onOpenLocationModal={() => setIsLocationModalOpen(true)}
+        onOpenAuthModal={() => {
+          setPendingCheckoutAfterAuth(true);
+          setIsAuthModalOpen(true);
+        }}
       />
 
       {/* Digital Bill Modal */}

@@ -26,16 +26,18 @@ export default function LocationModal({
   const [hasDetectedGPS, setHasDetectedGPS] = useState(Boolean(currentLocation?.coords));
 
   useEffect(() => {
-    if (currentLocation?.coords) {
-      setCoords(currentLocation.coords);
-      setAddressDetails({
-        formattedAddress: currentLocation.formattedAddress || '',
-        houseNo: currentLocation.houseNo || '',
-        landmark: currentLocation.landmark || '',
-        deliveryNotes: currentLocation.deliveryNotes || '',
-        city: currentLocation.city || 'Colombo',
-      });
-      setHasDetectedGPS(true);
+    if (currentLocation) {
+      if (currentLocation.coords) {
+        setCoords(currentLocation.coords);
+        setHasDetectedGPS(true);
+      }
+      setAddressDetails((prev) => ({
+        formattedAddress: currentLocation.formattedAddress || prev.formattedAddress || '',
+        houseNo: currentLocation.houseNo || prev.houseNo || '',
+        landmark: currentLocation.landmark || prev.landmark || '',
+        deliveryNotes: currentLocation.deliveryNotes || prev.deliveryNotes || '',
+        city: currentLocation.city || prev.city || 'Colombo',
+      }));
     }
   }, [currentLocation]);
 
