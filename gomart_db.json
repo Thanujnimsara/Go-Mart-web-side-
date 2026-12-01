@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 13,
   "products": [
     {
       "id": "p-1",
@@ -23,7 +23,7 @@
       "category": "essentials",
       "price": 240,
       "unit": "1 kg pack",
-      "image": "./products/p-2.jpg",
+      "image": "./products/p-2.jpg?v=2",
       "inStock": true,
       "stockCount": 65,
       "discountPercent": 0,
@@ -807,7 +807,7 @@
       "category": "household",
       "price": 260,
       "unit": "160 g tube",
-      "image": "./products/p-58.jpg",
+      "image": "./products/p-58.jpg?v=2",
       "inStock": true,
       "stockCount": 50,
       "discountPercent": 0,
