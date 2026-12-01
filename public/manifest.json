@@ -1,0 +1,26 @@
+{
+  "name": "Go Mart - Fresh Groceries & Home Delivery",
+  "short_name": "Go Mart",
+  "description": "Fast & fresh grocery delivery across Sri Lanka right to your doorstep",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#36A84C",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icon-512.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["shopping", "food", "lifestyle"],
+  "screenshots": []
+}

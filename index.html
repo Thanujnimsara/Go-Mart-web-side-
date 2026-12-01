@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    
+    <!-- PWA & Mobile Web App Meta -->
+    <meta name="theme-color" content="#36A84C" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Go Mart" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="application-name" content="Go Mart" />
+    
+    <title>Go Mart - Fresh Groceries & Express Home Delivery</title>
+    <link rel="icon" type="image/jpeg" href="./logo.jpg" />
+    <link rel="apple-touch-icon" href="./icon-512.jpg" />
+    <link rel="manifest" href="./manifest.json" />
+
+    <!-- Open Graph for sharing -->
+    <meta property="og:title" content="Go Mart - Fresh Groceries & Express Home Delivery" />
+    <meta property="og:description" content="Shop daily household essentials, fresh veggies, dairy and meats delivered in minutes across Sri Lanka." />
+    <meta property="og:image" content="./logo.jpg" />
+    <meta property="og:type" content="website" />
+
+    <!-- Leaflet CSS for pin-drop map & delivery tracking -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+  </head>
+  <body class="bg-[#F8FAFC] text-[#1E293B] antialiased selection:bg-[#36A84C]/20 selection:text-[#36A84C]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+    <script>
+      // Register service worker for cross-platform PWA
+      if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').then((registration) => {
+            console.log('Go Mart PWA ServiceWorker registered with scope:', registration.scope);
+          }).catch((err) => {
+            console.log('Go Mart ServiceWorker registration skipped/failed:', err);
+          });
+        });
+      }
+    </script>
+  </body>
+</html>
