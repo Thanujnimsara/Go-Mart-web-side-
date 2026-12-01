@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 14,
   "products": [
     {
       "id": "p-1",
@@ -765,7 +765,7 @@
       "category": "household",
       "price": 520,
       "unit": "1 kg pack",
-      "image": "./products/p-55.jpg?v=2",
+      "image": "./products/p-55.jpg?v=3",
       "inStock": true,
       "stockCount": 45,
       "discountPercent": 0,
@@ -807,7 +807,7 @@
       "category": "household",
       "price": 260,
       "unit": "160 g tube",
-      "image": "./products/p-58.jpg?v=2",
+      "image": "./products/p-58.jpg?v=3",
       "inStock": true,
       "stockCount": 50,
       "discountPercent": 0,

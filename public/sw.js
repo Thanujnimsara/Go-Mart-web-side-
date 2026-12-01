@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gomart-cache-v9';
+const CACHE_NAME = 'gomart-cache-v10';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -43,8 +43,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML navigation so app updates arrive immediately
-  if (event.request.mode === 'navigate') {
+  // Network-first for HTML navigation and product images so updates appear immediately
+  if (event.request.mode === 'navigate' || url.pathname.includes('/products/')) {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
@@ -54,12 +54,12 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => caches.match('./') || caches.match('./index.html'))
+        .catch(() => caches.match(event.request).then((m) => m || caches.match('./')))
     );
     return;
   }
 
-  // Cache-first with background refresh for static assets (images, JS/CSS bundles)
+  // Cache-first with background refresh for static app assets
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {

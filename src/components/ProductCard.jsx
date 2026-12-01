@@ -42,6 +42,7 @@ export default function ProductCard({
         {/* Product Image & Badges */}
         <div className="relative w-full aspect-square rounded-2xl overflow-hidden bg-slate-50 mb-3">
           <img
+            key={product.image}
             src={product.image}
             alt={product.name}
             loading="lazy"
