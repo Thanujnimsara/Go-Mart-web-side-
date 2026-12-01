@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "products": [
     {
       "id": "p-1",
@@ -681,7 +681,7 @@
       "category": "dairy",
       "price": 420,
       "unit": "6 x 80g cups",
-      "image": "./products/p-49.jpg",
+      "image": "./products/p-49.jpg?v=2",
       "inStock": true,
       "stockCount": 40,
       "discountPercent": 0,
@@ -723,7 +723,7 @@
       "category": "household",
       "price": 240,
       "unit": "190 g pack",
-      "image": "./products/p-52.jpg",
+      "image": "./products/p-52.jpg?v=2",
       "inStock": true,
       "stockCount": 50,
       "discountPercent": 0,
