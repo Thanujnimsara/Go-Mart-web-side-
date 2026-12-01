@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Package, 
   MapPin, 
@@ -50,6 +50,140 @@ const PRESET_GROCERY_PHOTOS = [
   { label: 'Bread / පාන්', url: './products/p-50.jpg' },
   { label: 'Beverages / බීම', url: './products/p-53.jpg' },
   { label: 'Soap / පිරිසිදු', url: './products/p-54.jpg' },
+];
+
+// Curated Sri Lankan grocery catalog templates for 2-3 character autocomplete
+const COMMON_SL_PRODUCT_SUGGESTIONS = [
+  // Rice & Grains
+  { name: 'Keeri Samba Rice (5kg)', sinhalaName: 'කීරි සම්බා සහල්', category: 'essentials', unit: '5 kg bag', image: './products/p-1.jpg' },
+  { name: 'Samba Rice (1kg)', sinhalaName: 'සම්බා සහල්', category: 'essentials', unit: '1 kg pack', image: './products/p-1.jpg' },
+  { name: 'Nadu White Rice (1kg)', sinhalaName: 'සුදු නාඩු සහල්', category: 'essentials', unit: '1 kg pack', image: './products/p-2.jpg' },
+  { name: 'Red Kekulu Rice (1kg)', sinhalaName: 'රතු කැකුළු සහල්', category: 'essentials', unit: '1 kg pack', image: './products/p-3.jpg' },
+  { name: 'White Kekulu Rice (1kg)', sinhalaName: 'සුදු කැකුළු සහල්', category: 'essentials', unit: '1 kg pack', image: './products/p-4.jpg' },
+  { name: 'Basmati Rice (1kg)', sinhalaName: 'බාස්මති සහල්', category: 'essentials', unit: '1 kg pack', image: './products/p-1.jpg' },
+  { name: 'Red Raw Rice (5kg)', sinhalaName: 'රතු කැකුළු සහල් 5kg', category: 'essentials', unit: '5 kg bag', image: './products/p-3.jpg' },
+  { name: 'Suwadel Traditional Rice', sinhalaName: 'සුවඳැල් සහල්', category: 'essentials', unit: '1 kg pack', image: './products/p-1.jpg' },
+
+  // Dhal, Flour & Cooking Essentials
+  { name: 'Mysore Red Dhal (500g)', sinhalaName: 'රතු පරිප්පු', category: 'essentials', unit: '500 g pack', image: './products/p-5.jpg' },
+  { name: 'Mysore Red Dhal (1kg)', sinhalaName: 'රතු පරිප්පු 1kg', category: 'essentials', unit: '1 kg pack', image: './products/p-5.jpg' },
+  { name: 'Green Gram / Mung Beans', sinhalaName: 'මුං ඇට', category: 'essentials', unit: '500 g pack', image: './products/p-6.jpg' },
+  { name: 'Chickpeas / Kadala', sinhalaName: 'කඩල', category: 'essentials', unit: '500 g pack', image: './products/p-7.jpg' },
+  { name: 'Cowpea / Kawupi', sinhalaName: 'කව්පි', category: 'essentials', unit: '500 g pack', image: './products/p-7.jpg' },
+  { name: 'White Sugar (1kg)', sinhalaName: 'සුදු සීනි', category: 'essentials', unit: '1 kg pack', image: './products/p-8.jpg' },
+  { name: 'Brown Sugar / Rathu Seeni', sinhalaName: 'රතු සීනි', category: 'essentials', unit: '1 kg pack', image: './products/p-8.jpg' },
+  { name: 'Wheat Flour / Paan Piti', sinhalaName: 'පාන් පිටි', category: 'essentials', unit: '1 kg pack', image: './products/p-9.jpg' },
+  { name: 'Red Rice Flour / Kurakkan', sinhalaName: 'රතු හාල් පිටි', category: 'essentials', unit: '500 g pack', image: './products/p-9.jpg' },
+  { name: 'Kurakkan Flour', sinhalaName: 'කුරක්කන් පිටි', category: 'essentials', unit: '400 g pack', image: './products/p-9.jpg' },
+  { name: 'White Coconut Oil (750ml)', sinhalaName: 'පිරිසිදු පොල් තෙල්', category: 'essentials', unit: '750 ml bottle', image: './products/p-10.jpg' },
+  { name: 'Vegetable Cooking Oil (1L)', sinhalaName: 'එළවළු තෙල්', category: 'essentials', unit: '1 Liter bottle', image: './products/p-10.jpg' },
+  { name: 'Iodized Table Salt (400g)', sinhalaName: 'ලුණු කුඩු', category: 'essentials', unit: '400 g pack', image: './products/p-11.jpg' },
+  { name: 'Rock Salt / Kata Lunu', sinhalaName: 'කැට ලුණු', category: 'essentials', unit: '1 kg pack', image: './products/p-11.jpg' },
+  { name: 'Kottu Mee Instant Noodles', sinhalaName: 'කොත්තු මී නූඩ්ල්ස්', category: 'essentials', unit: '78 g pack', image: './products/p-18.jpg' },
+  { name: 'Maggi 2-Minute Noodles', sinhalaName: 'මැගී නූඩ්ල්ස්', category: 'essentials', unit: '73 g pack', image: './products/p-18.jpg' },
+  { name: 'Harischandra Noodles (400g)', sinhalaName: 'හරිස්චන්ද්‍ර නූඩ්ල්ස්', category: 'essentials', unit: '400 g pack', image: './products/p-18.jpg' },
+  { name: 'Prima String Hopper Flour', sinhalaName: 'ඉඳිආප්ප පිටි', category: 'essentials', unit: '1 kg pack', image: './products/p-9.jpg' },
+  { name: 'Maldive Fish / Umbalakada', sinhalaName: 'උම්බලකඩ', category: 'essentials', unit: '100 g pack', image: './products/p-43.jpg' },
+  { name: 'Soya Meat / Lankasoy Curry', sinhalaName: 'සෝයා මීට්', category: 'essentials', unit: '90 g pack', image: './products/p-5.jpg' },
+
+  // Spices & Condiments
+  { name: 'Chili Powder (100g)', sinhalaName: 'මිරිස් කුඩු', category: 'essentials', unit: '100 g pack', image: './products/p-12.jpg' },
+  { name: 'Chili Flakes / Kaeli Miris', sinhalaName: 'කෑලි මිරිස්', category: 'essentials', unit: '100 g pack', image: './products/p-12.jpg' },
+  { name: 'Curry Powder / Thuna Paha', sinhalaName: 'තුනපහ කුඩු', category: 'essentials', unit: '100 g pack', image: './products/p-13.jpg' },
+  { name: 'Roasted Curry Powder', sinhalaName: 'බැදපු තුනපහ', category: 'essentials', unit: '100 g pack', image: './products/p-13.jpg' },
+  { name: 'Turmeric Powder / Kaha', sinhalaName: 'කහ කුඩු', category: 'essentials', unit: '100 g pack', image: './products/p-14.jpg' },
+  { name: 'Black Pepper Powder / Gammiris', sinhalaName: 'ගම්මිරිස් කුඩු', category: 'essentials', unit: '100 g pack', image: './products/p-15.jpg' },
+  { name: 'Goraka / Malabar Tamarind', sinhalaName: 'ගොරකා', category: 'essentials', unit: '100 g pack', image: './products/p-13.jpg' },
+  { name: 'Tamarind / Siyambala', sinhalaName: 'සියඹලා', category: 'essentials', unit: '200 g pack', image: './products/p-13.jpg' },
+  { name: 'Cinnamon Sticks / Kurundu', sinhalaName: 'කුරුඳු පොතු', category: 'essentials', unit: '50 g pack', image: './products/p-13.jpg' },
+  { name: 'Cardamom / Enasal', sinhalaName: 'එනසාල්', category: 'essentials', unit: '25 g pack', image: './products/p-13.jpg' },
+  { name: 'Soy Sauce / MD Soya Sauce', sinhalaName: 'සෝයා සෝස්', category: 'essentials', unit: '360 ml bottle', image: './products/p-19.jpg' },
+  { name: 'Tomato Sauce / Ketchup', sinhalaName: 'තක්කාලි සෝස්', category: 'essentials', unit: '400 g bottle', image: './products/p-19.jpg' },
+
+  // Vegetables & Fruits
+  { name: 'Carrots (Upcountry Fresh)', sinhalaName: 'කැරට්', category: 'produce', unit: '500 g pack', image: './products/p-20.jpg' },
+  { name: 'Beans / Bonchi', sinhalaName: 'බෝංචි', category: 'produce', unit: '500 g pack', image: './products/p-21.jpg' },
+  { name: 'Leeks / Leeks Leaves', sinhalaName: 'ලීක්ස්', category: 'produce', unit: '500 g pack', image: './products/p-22.jpg' },
+  { name: 'Tomatoes / Thakkali', sinhalaName: 'තක්කාලි', category: 'produce', unit: '500 g pack', image: './products/p-23.jpg' },
+  { name: 'Big Onions / Loku Lunu', sinhalaName: 'ලොකු ළූණු', category: 'produce', unit: '1 kg pack', image: './products/p-24.jpg' },
+  { name: 'Red Onions / Rathu Lunu', sinhalaName: 'රතු ළූණු', category: 'produce', unit: '500 g pack', image: './products/p-25.jpg' },
+  { name: 'Potatoes / Ala', category: 'produce', unit: '1 kg pack', image: './products/p-26.jpg' },
+  { name: 'Garlic / Sudu Lunu', sinhalaName: 'සුදු ළූණු', category: 'produce', unit: '250 g pack', image: './products/p-27.jpg' },
+  { name: 'Green Chili / Amu Miris', sinhalaName: 'අමු මිරිස්', category: 'produce', unit: '250 g pack', image: './products/p-28.jpg' },
+  { name: 'Beetroot / Beet', category: 'produce', unit: '500 g pack', image: './products/p-29.jpg' },
+  { name: 'Cabbage / Gova', category: 'produce', unit: '500 g pack', image: './products/p-30.jpg' },
+  { name: 'Brinjal / Wambatu', sinhalaName: 'වම්බටු', category: 'produce', unit: '500 g pack', image: './products/p-31.jpg' },
+  { name: 'Fresh Coconut / Pol', sinhalaName: 'පොල් ගෙඩි', category: 'produce', unit: '1 item', image: './products/p-35.jpg' },
+  { name: 'Lime / Dehi', sinhalaName: 'දෙහි', category: 'produce', unit: '250 g pack', image: './products/p-36.jpg' },
+  { name: 'Pumpkin / Wattakka', sinhalaName: 'වට්ටක්කා', category: 'produce', unit: '1 kg pack', image: './products/p-20.jpg' },
+  { name: 'Okra / Bandakka', sinhalaName: 'බණ්ඩක්කා', category: 'produce', unit: '500 g pack', image: './products/p-21.jpg' },
+  { name: 'Bitter Gourd / Karawila', sinhalaName: 'කරවිල', category: 'produce', unit: '500 g pack', image: './products/p-21.jpg' },
+  { name: 'Ambul Banana / Kesel', sinhalaName: 'ඇඹුල් කෙසෙල්', category: 'produce', unit: '1 kg pack', image: './products/p-32.jpg' },
+  { name: 'Kolikuttu Banana', sinhalaName: 'කෝලිකුට්ටු කෙසෙල්', category: 'produce', unit: '1 kg pack', image: './products/p-32.jpg' },
+  { name: 'Red Papaya / Gaslabu', sinhalaName: 'ගස්ලබු', category: 'produce', unit: '1 kg pack', image: './products/p-33.jpg' },
+  { name: 'Watermelon / Komadu', sinhalaName: 'කොමඩු', category: 'produce', unit: '1 item', image: './products/p-34.jpg' },
+  { name: 'Pineapple / Annasi', sinhalaName: 'අන්නාසි', category: 'produce', unit: '1 item', image: './products/p-33.jpg' },
+  { name: 'Mango / Karthakolomban', sinhalaName: 'අඹ', category: 'produce', unit: '1 kg pack', image: './products/p-32.jpg' },
+
+  // Meat, Fish & Eggs
+  { name: 'Skinless Chicken Breast', sinhalaName: 'කුකුල් මස් (සම රහිත)', category: 'meat', unit: '1 kg pack', image: './products/p-38.jpg' },
+  { name: 'Whole Chicken / Curry Cut', sinhalaName: 'කුකුල් මස්', category: 'meat', unit: '1 kg pack', image: './products/p-38.jpg' },
+  { name: 'Chicken Drumsticks', sinhalaName: 'කුකුල් මස් කකුල්', category: 'meat', unit: '1 kg pack', image: './products/p-39.jpg' },
+  { name: 'Chicken Sausages (250g)', sinhalaName: 'චිකන් සොසේජස්', category: 'meat', unit: '250 g pack', image: './products/p-39.jpg' },
+  { name: 'Brown Farm Eggs (10 Pack)', sinhalaName: 'බිත්තර 10', category: 'meat', unit: '10 eggs pack', image: './products/p-40.jpg' },
+  { name: 'White Farm Eggs (10 Pack)', sinhalaName: 'සුදු බිත්තර 10', category: 'meat', unit: '10 eggs pack', image: './products/p-40.jpg' },
+  { name: 'Thalapath Fish Slices', sinhalaName: 'තලපත් මාළු', category: 'meat', unit: '500 g pack', image: './products/p-41.jpg' },
+  { name: 'Kelawalla / Tuna Fish', sinhalaName: 'කෙලවල්ලා මාළු', category: 'meat', unit: '500 g pack', image: './products/p-42.jpg' },
+  { name: 'Linna Fish / Mackerel', sinhalaName: 'ලින්නා මාළු', category: 'meat', unit: '500 g pack', image: './products/p-42.jpg' },
+  { name: 'Prawns / Isso', sinhalaName: 'ඉස්සෝ', category: 'meat', unit: '500 g pack', image: './products/p-41.jpg' },
+  { name: 'Dried Sprats / Haalmassa', sinhalaName: 'හාල්මැස්සන්', category: 'meat', unit: '250 g pack', image: './products/p-43.jpg' },
+  { name: 'Canned Jack Mackerel / Salmon', sinhalaName: 'ටින් මාළු', category: 'meat', unit: '425 g tin', image: './products/p-42.jpg' },
+
+  // Dairy, Bakery & Beverages
+  { name: 'Anchor Full Cream Milk Powder', sinhalaName: 'ඇන්කර් කිරිපිටි', category: 'dairy', unit: '400 g pack', image: './products/p-44.jpg' },
+  { name: 'Ratthi Full Cream Milk Powder', sinhalaName: 'රත්ති කිරිපිටි', category: 'dairy', unit: '400 g pack', image: './products/p-44.jpg' },
+  { name: 'Maliban Full Cream Milk Powder', sinhalaName: 'මැලිබන් කිරිපිටි', category: 'dairy', unit: '400 g pack', image: './products/p-44.jpg' },
+  { name: 'Highland Fresh Milk (1L)', sinhalaName: 'හයිලන්ඩ් නැවුම් කිරි', category: 'dairy', unit: '1 Liter pack', image: './products/p-45.jpg' },
+  { name: 'Kotmale Fresh Milk (1L)', sinhalaName: 'කොත්මලේ නැවුම් කිරි', category: 'dairy', unit: '1 Liter pack', image: './products/p-45.jpg' },
+  { name: 'Highland Vanilla Yoghurt', sinhalaName: 'හයිලන්ඩ් යෝගට්', category: 'dairy', unit: '80 g cup', image: './products/p-46.jpg' },
+  { name: 'Kotmale Set Yoghurt', sinhalaName: 'කොත්මලේ යෝගට්', category: 'dairy', unit: '80 g cup', image: './products/p-46.jpg' },
+  { name: 'Buffalo Curd Clay Pot', sinhalaName: 'මී කිරි හට්ටිය', category: 'dairy', unit: '1 Liter pot', image: './products/p-47.jpg' },
+  { name: 'Highland Butter (200g)', sinhalaName: 'හයිලන්ඩ් බටර්', category: 'dairy', unit: '200 g pack', image: './products/p-48.jpg' },
+  { name: 'Astra Fat Spread / Margarine', sinhalaName: 'ඇස්ට්‍රා', category: 'dairy', unit: '250 g tub', image: './products/p-48.jpg' },
+  { name: 'Happy Cow Cheese Wedges', sinhalaName: 'චීස්', category: 'dairy', unit: '120 g pack', image: './products/p-48.jpg' },
+  { name: 'Sliced White Bread Loaf', sinhalaName: 'පෙති පාන්', category: 'dairy', unit: '1 standard loaf', image: './products/p-50.jpg' },
+  { name: 'Munchee Cream Cracker', sinhalaName: 'මන්චි ක්‍රීම් ක්‍රැකර්', category: 'dairy', unit: '190 g pack', image: './products/p-51.jpg' },
+  { name: 'Maliban Marie Biscuit', sinhalaName: 'මැලිබන් මාරි බිස්කට්', category: 'dairy', unit: '80 g pack', image: './products/p-51.jpg' },
+  { name: 'Ceylon Tea Leaves / Watawala', sinhalaName: 'තේ කොළ', category: 'dairy', unit: '200 g pack', image: './products/p-52.jpg' },
+  { name: 'Milo Chocolate Drink (400g)', sinhalaName: 'මයිලෝ', category: 'dairy', unit: '400 g pack', image: './products/p-52.jpg' },
+  { name: 'Nestomalt Malted Food (400g)', sinhalaName: 'නෙස්ටමෝල්ට්', category: 'dairy', unit: '400 g pack', image: './products/p-52.jpg' },
+  { name: 'Elephant House Cream Soda', sinhalaName: 'ක්‍රීම් සෝඩා', category: 'dairy', unit: '1.5 Liter bottle', image: './products/p-53.jpg' },
+  { name: 'Elephant House Ginger Beer (EGB)', sinhalaName: 'ජින්ජර් බියර්', category: 'dairy', unit: '1.5 Liter bottle', image: './products/p-53.jpg' },
+  { name: 'Coca-Cola (1.5L)', sinhalaName: 'කොකා-කෝලා', category: 'dairy', unit: '1.5 Liter bottle', image: './products/p-53.jpg' },
+  { name: 'Sprite (1.5L)', sinhalaName: 'ස්ප්‍රයිට්', category: 'dairy', unit: '1.5 Liter bottle', image: './products/p-53.jpg' },
+  { name: 'Drinking Water Bottle (1.5L)', sinhalaName: 'පානීය ජල බෝතලය', category: 'dairy', unit: '1.5 Liter bottle', image: './products/p-53.jpg' },
+
+  // Household & Personal Care
+  { name: 'Sunlight Washing Powder (1kg)', sinhalaName: 'සන්ලයිට් රෙදි සෝදන කුඩු', category: 'household', unit: '1 kg pack', image: './products/p-54.jpg' },
+  { name: 'Sunlight Laundry Bar Soap', sinhalaName: 'සන්ලයිට් සබන්', category: 'household', unit: '115 g bar', image: './products/p-54.jpg' },
+  { name: 'Lifebuoy Bath Soap', sinhalaName: 'ලයිෆ්බෝයි සබන්', category: 'household', unit: '100 g bar', image: './products/p-55.jpg' },
+  { name: 'Lux Bath Soap', sinhalaName: 'ලක්ස් සබන්', category: 'household', unit: '100 g bar', image: './products/p-55.jpg' },
+  { name: 'Signal Strong Teeth Toothpaste', sinhalaName: 'සිග්නල් දන්තාලේප', category: 'household', unit: '160 g tube', image: './products/p-56.jpg' },
+  { name: 'Clogard Toothpaste', sinhalaName: 'ක්ලෝගාඩ් දන්තාලේප', category: 'household', unit: '120 g tube', image: './products/p-56.jpg' },
+  { name: 'Vim Dishwash Liquid (500ml)', sinhalaName: 'විම් පිඟන් සෝදන දියර', category: 'household', unit: '500 ml bottle', image: './products/p-57.jpg' },
+  { name: 'Harpic Toilet Cleaner (500ml)', sinhalaName: 'හාපික්', category: 'household', unit: '500 ml bottle', image: './products/p-57.jpg' },
+  { name: 'Dettol Antiseptic Liquid', sinhalaName: 'ඩෙටෝල්', category: 'household', unit: '250 ml bottle', image: './products/p-57.jpg' },
+  { name: 'Sunsilk Shampoo', sinhalaName: 'සන්සිල්ක් ෂැම්පු', category: 'household', unit: '180 ml bottle', image: './products/p-55.jpg' },
+  { name: 'Baby Cheramy Soap', sinhalaName: 'බේබි චෙරමි සබන්', category: 'household', unit: '75 g bar', image: './products/p-55.jpg' },
+  { name: 'Flora Facial Tissues / Serviettes', sinhalaName: 'ෆ්ලෝරා ටිෂූ', category: 'household', unit: '100 sheets', image: './products/p-58.jpg' },
+  { name: 'Mortein Mosquito Coils', sinhalaName: 'මෝර්ටීන් මදුරු දඟර', category: 'household', unit: '10 coils pack', image: './products/p-58.jpg' },
+
+  // 18+ Restricted Items
+  { name: 'Gold Leaf King Size (Pack)', sinhalaName: 'ගෝල්ඩ් ලීෆ් සිගරට් (18+)', category: 'adult18', unit: '20 sticks pack', image: './products/p-59.jpg' },
+  { name: 'Dunhill Switch (Pack)', sinhalaName: 'ඩන්හිල් ස්විච් (18+)', category: 'adult18', unit: '20 sticks pack', image: './products/p-59.jpg' },
+  { name: 'Lion Lager Beer (Can 500ml)', sinhalaName: 'ලයන් ලාගර් බියර් (18+)', category: 'adult18', unit: '500 ml can', image: './products/p-60.jpg' },
+  { name: 'Lion Strong Beer (Can 500ml)', sinhalaName: 'ලයන් ස්ට්‍රෝං බියර් (18+)', category: 'adult18', unit: '500 ml can', image: './products/p-60.jpg' },
+  { name: 'DCSL Extra Special Arrack (750ml)', sinhalaName: 'අරක්කු (18+)', category: 'adult18', unit: '750 ml bottle', image: './products/p-60.jpg' },
 ];
 
 export default function AdminDashboard({
@@ -983,6 +1117,7 @@ export default function AdminDashboard({
       {showProductModal && (
         <ProductEditModal
           product={editingProduct}
+          existingProducts={products}
           onClose={() => setShowProductModal(false)}
           onSave={(prod) => {
             onSaveProduct(prod);
@@ -1303,7 +1438,7 @@ function BulkPriceAndDiscountModal({ products, onClose, onSaveAll }) {
 }
 
 // Product Edit / Add Submodal with Photo Upload and Presets
-function ProductEditModal({ product, onClose, onSave, onDelete }) {
+function ProductEditModal({ product, existingProducts = [], onClose, onSave, onDelete }) {
   const [formData, setFormData] = useState({
     id: product?.id || '',
     name: product?.name || '',
@@ -1320,6 +1455,178 @@ function ProductEditModal({ product, onClose, onSave, onDelete }) {
   });
 
   const [imageTab, setImageTab] = useState('preset'); // 'preset', 'upload', 'url'
+  const [activeSuggestField, setActiveSuggestField] = useState(null); // null | 'en' | 'si'
+  const [highlightedIdx, setHighlightedIdx] = useState(0);
+
+  // Merge live store catalog + Sri Lankan supermarket templates (deduplicated)
+  const suggestionCatalog = useMemo(() => {
+    const seen = new Set();
+    const merged = [];
+
+    for (const p of existingProducts) {
+      const key = (p.name || '').trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      merged.push({
+        name: p.name,
+        sinhalaName: p.sinhalaName || '',
+        category: p.category || 'essentials',
+        unit: p.unit || '1 kg pack',
+        image: p.image || PRESET_GROCERY_PHOTOS[0].url,
+        price: p.price || '',
+        inStore: true,
+      });
+    }
+
+    for (const tpl of COMMON_SL_PRODUCT_SUGGESTIONS) {
+      const key = tpl.name.trim().toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push({ ...tpl, inStore: false });
+    }
+
+    return merged;
+  }, [existingProducts]);
+
+  const activeQuery = activeSuggestField === 'si' ? formData.sinhalaName : formData.name;
+
+  const matchingSuggestions = useMemo(() => {
+    if (!activeSuggestField) return [];
+    const q = (activeQuery || '').trim().toLowerCase();
+    if (q.length < 2) return [];
+
+    const matches = suggestionCatalog.filter((item) => {
+      const en = (item.name || '').toLowerCase();
+      const si = (item.sinhalaName || '').toLowerCase();
+      return en.includes(q) || si.includes(q);
+    });
+
+    // Prioritize exact prefix matches, then word-prefix matches, then store items
+    return matches.sort((a, b) => {
+      const aEn = (a.name || '').toLowerCase();
+      const bEn = (b.name || '').toLowerCase();
+      const aSi = (a.sinhalaName || '').toLowerCase();
+      const bSi = (b.sinhalaName || '').toLowerCase();
+
+      const aStarts = aEn.startsWith(q) || aSi.startsWith(q) ? 0 : 1;
+      const bStarts = bEn.startsWith(q) || bSi.startsWith(q) ? 0 : 1;
+      if (aStarts !== bStarts) return aStarts - bStarts;
+
+      const aWordStarts = aEn.split(/\s+/).some((w) => w.startsWith(q)) ? 0 : 1;
+      const bWordStarts = bEn.split(/\s+/).some((w) => w.startsWith(q)) ? 0 : 1;
+      if (aWordStarts !== bWordStarts) return aWordStarts - bWordStarts;
+
+      if (a.inStore !== b.inStore) return a.inStore ? -1 : 1;
+      return aEn.localeCompare(bEn);
+    });
+  }, [activeSuggestField, activeQuery, suggestionCatalog]);
+
+  const handleSelectSuggestion = (item) => {
+    setFormData((prev) => ({
+      ...prev,
+      name: item.name,
+      sinhalaName: item.sinhalaName || prev.sinhalaName,
+      category: item.category || prev.category,
+      unit: item.unit || prev.unit,
+      image: item.image || prev.image,
+      price: !prev.price && item.price ? item.price : prev.price,
+    }));
+    setActiveSuggestField(null);
+    setHighlightedIdx(0);
+  };
+
+  const handleSuggestKeyDown = (e) => {
+    if (!matchingSuggestions.length) {
+      if (e.key === 'Escape') setActiveSuggestField(null);
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIdx((prev) => (prev + 1) % matchingSuggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIdx((prev) => (prev - 1 + matchingSuggestions.length) % matchingSuggestions.length);
+    } else if (e.key === 'Enter' && activeSuggestField) {
+      e.preventDefault();
+      const chosen = matchingSuggestions[highlightedIdx] || matchingSuggestions[0];
+      if (chosen) handleSelectSuggestion(chosen);
+    } else if (e.key === 'Escape') {
+      setActiveSuggestField(null);
+    }
+  };
+
+  const renderHighlightedMatch = (text, query) => {
+    if (!text) return null;
+    const q = (query || '').trim();
+    if (q.length < 2) return text;
+    const lowerText = text.toLowerCase();
+    const idx = lowerText.indexOf(q.toLowerCase());
+    if (idx === -1) return text;
+    return (
+      <>
+        {text.slice(0, idx)}
+        <span className="bg-emerald-100 text-[#15803D] font-extrabold rounded px-0.5">
+          {text.slice(idx, idx + q.length)}
+        </span>
+        {text.slice(idx + q.length)}
+      </>
+    );
+  };
+
+  const renderSuggestionDropdown = (field) => {
+    if (activeSuggestField !== field || matchingSuggestions.length === 0) return null;
+    const q = (field === 'si' ? formData.sinhalaName : formData.name).trim();
+    return (
+      <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-2xl border border-emerald-200 shadow-2xl overflow-hidden">
+        <div className="px-3 py-1.5 bg-emerald-50/80 border-b border-emerald-100 flex items-center justify-between text-[10px] font-bold text-[#15803D]">
+          <span className="flex items-center gap-1">
+            <Search className="w-3 h-3" />
+            Matching Products ({matchingSuggestions.length})
+          </span>
+          <span className="text-slate-400 font-medium">Tap to auto-fill</span>
+        </div>
+        <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
+          {matchingSuggestions.map((item, idx) => (
+            <button
+              key={`${item.name}-${idx}`}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                handleSelectSuggestion(item);
+              }}
+              onMouseEnter={() => setHighlightedIdx(idx)}
+              className={`w-full text-left px-3 py-2 flex items-center gap-2.5 transition-colors ${
+                idx === highlightedIdx ? 'bg-emerald-50' : 'hover:bg-slate-50'
+              }`}
+            >
+              <img
+                src={item.image}
+                alt={item.name}
+                className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0 bg-white"
+              />
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-bold text-slate-800 truncate">
+                  {renderHighlightedMatch(item.name, q)}
+                </p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {renderHighlightedMatch(item.sinhalaName, q)} • {item.unit}
+                </p>
+              </div>
+              <span
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 ${
+                  item.inStore
+                    ? 'bg-emerald-100 text-[#15803D]'
+                    : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {item.inStore ? `Rs. ${item.price}` : item.category}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
@@ -1408,34 +1715,62 @@ function ProductEditModal({ product, onClose, onSave, onDelete }) {
 
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           
-          {/* 1. Names: English and Sinhala */}
+          {/* 1. Names: English and Sinhala with 2+ char Autocomplete */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                Product Name (English) *
-              </label>
+            <div className="relative">
+              <div className="flex items-center justify-between mb-1">
+                <label className="block font-bold text-slate-700">
+                  Product Name (English) *
+                </label>
+                <span className="text-[10px] font-medium text-emerald-600">
+                  Type 2+ letters
+                </span>
+              </div>
               <input
                 type="text"
                 required
+                autoComplete="off"
                 placeholder="e.g. Samba Rice / Red Dhal"
                 value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                onFocus={() => setActiveSuggestField('en')}
+                onBlur={() => setTimeout(() => setActiveSuggestField((prev) => (prev === 'en' ? null : prev)), 150)}
+                onKeyDown={handleSuggestKeyDown}
+                onChange={(e) => {
+                  setFormData({ ...formData, name: e.target.value });
+                  setActiveSuggestField('en');
+                  setHighlightedIdx(0);
+                }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-[#36A84C]"
               />
+              {renderSuggestionDropdown('en')}
             </div>
 
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                Product Name (Sinhala - සිංහලෙන්) *
-              </label>
+            <div className="relative">
+              <div className="flex items-center justify-between mb-1">
+                <label className="block font-bold text-slate-700">
+                  Product Name (Sinhala - සිංහලෙන්) *
+                </label>
+                <span className="text-[10px] font-medium text-slate-400">
+                  Auto-fills on select
+                </span>
+              </div>
               <input
                 type="text"
                 required
+                autoComplete="off"
                 placeholder="e.g. සම්බා සහල් / රතු පරිප්පු"
                 value={formData.sinhalaName}
-                onChange={(e) => setFormData({ ...formData, sinhalaName: e.target.value })}
+                onFocus={() => setActiveSuggestField('si')}
+                onBlur={() => setTimeout(() => setActiveSuggestField((prev) => (prev === 'si' ? null : prev)), 150)}
+                onKeyDown={handleSuggestKeyDown}
+                onChange={(e) => {
+                  setFormData({ ...formData, sinhalaName: e.target.value });
+                  setActiveSuggestField('si');
+                  setHighlightedIdx(0);
+                }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-[#36A84C]"
               />
+              {renderSuggestionDropdown('si')}
             </div>
           </div>
 
