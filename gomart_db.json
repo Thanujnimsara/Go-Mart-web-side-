@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "products": [
     {
       "id": "p-1",
@@ -765,7 +765,7 @@
       "category": "household",
       "price": 520,
       "unit": "1 kg pack",
-      "image": "./products/p-55.jpg",
+      "image": "./products/p-55.jpg?v=2",
       "inStock": true,
       "stockCount": 45,
       "discountPercent": 0,
@@ -779,7 +779,7 @@
       "category": "household",
       "price": 360,
       "unit": "500 ml pouch",
-      "image": "./products/p-56.jpg",
+      "image": "./products/p-56.jpg?v=2",
       "inStock": true,
       "stockCount": 40,
       "discountPercent": 0,
@@ -793,7 +793,7 @@
       "category": "household",
       "price": 440,
       "unit": "500 ml bottle",
-      "image": "./products/p-57.jpg",
+      "image": "./products/p-57.jpg?v=2",
       "inStock": true,
       "stockCount": 35,
       "discountPercent": 0,
