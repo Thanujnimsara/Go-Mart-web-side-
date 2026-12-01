@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gomart-cache-v11';
+const CACHE_NAME = 'gomart-cache-v12';
 const STATIC_ASSETS = [
   './',
   './index.html',

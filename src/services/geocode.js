@@ -42,7 +42,6 @@ export async function reverseGeocode(lat, lng) {
       {
         headers: {
           'Accept-Language': 'en,si',
-          'User-Agent': 'GoMart-DeliveryApp/1.0',
         },
         signal: controller.signal,
       }
@@ -91,6 +90,42 @@ export async function reverseGeocode(lat, lng) {
     city: cityEstimate.split(',')[0],
     postcode: '00300',
   };
+}
+
+// Search towns, roads, and landmarks across Sri Lanka
+export async function searchSriLankaPlaces(queryText) {
+  const q = String(queryText || '').trim();
+  if (q.length < 2) return [];
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 7000);
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=lk&limit=5&addressdetails=1&q=${encodeURIComponent(q)}`,
+      {
+        headers: { 'Accept-Language': 'en,si' },
+        signal: controller.signal,
+      }
+    );
+    clearTimeout(timeoutId);
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (Array.isArray(data) ? data : []).map((item) => ({
+      id: item.place_id,
+      name: item.display_name,
+      shortName: item.display_name.split(',').slice(0, 3).join(', '),
+      lat: parseFloat(item.lat),
+      lng: parseFloat(item.lon),
+      city:
+        item.address?.city ||
+        item.address?.town ||
+        item.address?.village ||
+        item.address?.suburb ||
+        '',
+    }));
+  } catch (err) {
+    console.warn('Place search failed:', err);
+    return [];
+  }
 }
 
 // Default Sri Lanka coordinates (Colombo center)

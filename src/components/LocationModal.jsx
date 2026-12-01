@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { MapPin, Navigation, CheckCircle2, AlertTriangle, ShieldCheck, Home, Compass, X } from 'lucide-react';
+import { MapPin, Navigation, CheckCircle2, AlertTriangle, ShieldCheck, Home, Compass, X, Search } from 'lucide-react';
 import InteractiveMap from './InteractiveMap';
-import { getLiveBrowserLocation, reverseGeocode, DEFAULT_SRI_LANKA_COORDS } from '../services/geocode';
+import { getLiveBrowserLocation, reverseGeocode, searchSriLankaPlaces, DEFAULT_SRI_LANKA_COORDS } from '../services/geocode';
 import { sound } from '../services/sound';
 
 export default function LocationModal({
@@ -24,6 +24,9 @@ export default function LocationModal({
     city: currentLocation?.city || 'Colombo',
   });
   const [hasDetectedGPS, setHasDetectedGPS] = useState(Boolean(currentLocation?.coords));
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [placeResults, setPlaceResults] = useState([]);
+  const [searchingPlace, setSearchingPlace] = useState(false);
 
   useEffect(() => {
     if (currentLocation) {
@@ -84,6 +87,32 @@ export default function LocationModal({
         city: geoResult.city || prev.city,
       }));
     } catch (e) {}
+  };
+
+  const handleSearchPlace = async (e) => {
+    e.preventDefault();
+    if (!placeQuery.trim()) return;
+    sound.playClick();
+    setSearchingPlace(true);
+    const hits = await searchSriLankaPlaces(placeQuery);
+    setPlaceResults(hits);
+    setSearchingPlace(false);
+    if (hits.length === 1) {
+      handleSelectSearchPlace(hits[0]);
+    }
+  };
+
+  const handleSelectSearchPlace = (place) => {
+    sound.playClick();
+    const newCoords = { lat: place.lat, lng: place.lng };
+    setCoords(newCoords);
+    setHasDetectedGPS(true);
+    setAddressDetails((prev) => ({
+      ...prev,
+      formattedAddress: place.shortName || place.name,
+      city: place.city || prev.city,
+    }));
+    setPlaceResults([]);
   };
 
   const handleConfirm = () => {
@@ -180,6 +209,45 @@ export default function LocationModal({
             )}
           </button>
 
+          {/* Search Town / Road in Sri Lanka */}
+          <div className="space-y-1.5">
+            <form onSubmit={handleSearchPlace} className="flex gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={placeQuery}
+                  onChange={(e) => setPlaceQuery(e.target.value)}
+                  placeholder="Search town, road or landmark (e.g., Maharagama, Kandy)..."
+                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs focus:ring-2 focus:ring-[#36A84C] outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={searchingPlace}
+                className="px-3.5 py-2 rounded-xl bg-[#F69B19] hover:bg-[#e0890f] text-white font-bold text-xs shrink-0 transition cursor-pointer disabled:opacity-60"
+              >
+                {searchingPlace ? 'Searching...' : 'Find'}
+              </button>
+            </form>
+
+            {placeResults.length > 0 && (
+              <div className="bg-white border border-slate-200 rounded-xl shadow-md divide-y divide-slate-100 max-h-36 overflow-y-auto">
+                {placeResults.map((place) => (
+                  <button
+                    type="button"
+                    key={place.id}
+                    onClick={() => handleSelectSearchPlace(place)}
+                    className="w-full px-3 py-2 text-left text-xs hover:bg-emerald-50 flex items-start gap-2 cursor-pointer"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-[#36A84C] shrink-0 mt-0.5" />
+                    <span className="text-slate-700 font-medium line-clamp-2">{place.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Interactive Map with pin drop */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
@@ -187,13 +255,13 @@ export default function LocationModal({
                 <MapPin className="w-3.5 h-3.5 text-[#36A84C]" />
                 Confirm Doorstep Pin on Map
               </span>
-              <span className="text-[11px] text-slate-500">Drag pin or tap map</span>
+              <span className="text-[11px] text-slate-500">Switch Satellite/Street • Tap map to pin</span>
             </div>
             <InteractiveMap
               coords={coords}
               onCoordsChange={handleMapCoordsChange}
               interactive={true}
-              height="200px"
+              height="250px"
             />
           </div>
 
