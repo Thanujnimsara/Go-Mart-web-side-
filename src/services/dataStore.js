@@ -1,5 +1,18 @@
+import {
+  collection,
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  writeBatch,
+  query,
+  orderBy,
+} from 'firebase/firestore';
 import { INITIAL_PRODUCTS } from '../data/initialProducts';
 import { sound } from './sound';
+import { getFirestoreDb, isFirebaseConfigured } from './firebase';
 
 const STORAGE_KEYS = {
   PRODUCTS: 'gomart_products_v1',
@@ -114,15 +127,79 @@ let broadcast = null;
 if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
   try {
     broadcast = new BroadcastChannel('gomart_realtime_channel');
-  } catch (e) {
-    console.warn('BroadcastChannel error:', e);
+  } catch {
+    // BroadcastChannel unsupported
   }
 }
 
+const localListeners = new Set();
+
 let currentDbVersion = 0;
 let backendAvailable = null; // null = unknown, true = dev middleware active, false = static host
+let cloudStatus = isFirebaseConfigured() ? 'connecting' : 'unconfigured'; // 'connecting' | 'connected' | 'error' | 'unconfigured'
+let cloudSeedAttempted = false;
+let cloudOrdersSeedAttempted = false;
+
+// Strip undefined keys recursively because Firestore rejects undefined values
+function sanitizeForFirestore(value) {
+  if (Array.isArray(value)) {
+    return value.map(sanitizeForFirestore);
+  }
+  if (value && typeof value === 'object') {
+    const clean = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) {
+        clean[k] = sanitizeForFirestore(v);
+      }
+    }
+    return clean;
+  }
+  return value;
+}
+
+// Keep deterministic product ordering (p-1 .. p-58, newer custom items first or last consistently)
+function sortProducts(list) {
+  return [...list].sort((a, b) => {
+    const aOrder = typeof a.sortOrder === 'number' ? a.sortOrder : null;
+    const bOrder = typeof b.sortOrder === 'number' ? b.sortOrder : null;
+    if (aOrder !== null && bOrder !== null) return aOrder - bOrder;
+    const aNum = /^p-(\d+)$/.exec(a.id || '');
+    const bNum = /^p-(\d+)$/.exec(b.id || '');
+    if (aNum && bNum) return Number(aNum[1]) - Number(bNum[1]);
+    if (!aNum && bNum) return -1;
+    if (aNum && !bNum) return 1;
+    return String(a.id || '').localeCompare(String(b.id || ''));
+  });
+}
 
 export const DataStore = {
+  getSyncMode() {
+    if (isFirebaseConfigured()) {
+      return {
+        mode: 'firebase',
+        status: cloudStatus,
+        label:
+          cloudStatus === 'connected'
+            ? 'Firebase Cloud Live Sync'
+            : cloudStatus === 'error'
+            ? 'Firebase Connection Error'
+            : 'Connecting Firebase...',
+      };
+    }
+    if (backendAvailable === true) {
+      return {
+        mode: 'local-api',
+        status: 'connected',
+        label: 'Local Wi-Fi Sync Active',
+      };
+    }
+    return {
+      mode: 'local-only',
+      status: 'unconfigured',
+      label: 'Local Device Mode',
+    };
+  },
+
   // --- PRODUCTS ---
   getProducts() {
     try {
@@ -130,7 +207,6 @@ export const DataStore = {
       if (data) {
         const parsed = JSON.parse(data);
         if (parsed.length > 0) {
-          // Ensure any previously cached '/products/...' paths are normalized to './products/...'
           return parsed.map((p) =>
             typeof p.image === 'string' && p.image.startsWith('/products/')
               ? { ...p, image: `.${p.image}` }
@@ -138,7 +214,9 @@ export const DataStore = {
           );
         }
       }
-    } catch (e) {}
+    } catch {
+      // ignore storage errors
+    }
     localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(INITIAL_PRODUCTS));
     return INITIAL_PRODUCTS;
   },
@@ -154,13 +232,15 @@ export const DataStore = {
         return {
           ...p,
           inStock,
-          stockCount: count !== null ? count : inStock ? (p.stockCount || 10) : 0,
+          stockCount: count !== null ? count : inStock ? p.stockCount || 10 : 0,
         };
       }
       return p;
     });
+    const updatedProduct = products.find((p) => p.id === productId);
     this.saveProducts(products);
-    this.apiPost('/api/products', products.find((p) => p.id === productId));
+    this.apiPost('/api/products', updatedProduct);
+    if (updatedProduct) this.cloudSetProduct(updatedProduct);
     return products;
   },
 
@@ -180,29 +260,40 @@ export const DataStore = {
       }
       return p;
     });
+    const updatedProduct = products.find((p) => p.id === productId);
     this.saveProducts(products);
     this.apiPost('/api/products/price', { productId, price: numPrice });
+    if (updatedProduct) this.cloudSetProduct(updatedProduct);
     return products;
   },
 
   bulkUpdatePrices(priceMap, discountMap = {}) {
+    const changedProducts = [];
     const products = this.getProducts().map((p) => {
       let updated = { ...p };
+      let changed = false;
       if (priceMap && priceMap[p.id] !== undefined && priceMap[p.id] !== '' && !isNaN(Number(priceMap[p.id]))) {
         const numPrice = Number(priceMap[p.id]);
         if (p.price !== numPrice) {
           updated.oldPrice = p.price;
           updated.lastPriceUpdated = new Date().toISOString();
+          updated.price = numPrice;
+          changed = true;
         }
-        updated.price = numPrice;
       }
       if (discountMap && discountMap[p.id] !== undefined && discountMap[p.id] !== '' && !isNaN(Number(discountMap[p.id]))) {
-        updated.discountPercent = Math.max(0, Math.min(99, Number(discountMap[p.id])));
+        const disc = Math.max(0, Math.min(99, Number(discountMap[p.id])));
+        if (p.discountPercent !== disc) {
+          updated.discountPercent = disc;
+          changed = true;
+        }
       }
+      if (changed) changedProducts.push(updated);
       return updated;
     });
     this.saveProducts(products);
     this.apiPost('/api/products/bulk-prices', { priceMap, discountMap });
+    if (changedProducts.length > 0) this.cloudBatchSetProducts(changedProducts);
     return products;
   },
 
@@ -217,8 +308,10 @@ export const DataStore = {
       }
       return p;
     });
+    const updatedProduct = products.find((p) => p.id === productId);
     this.saveProducts(products);
     this.apiPost('/api/products/discount', { productId, discountPercent: numDiscount });
+    if (updatedProduct) this.cloudSetProduct(updatedProduct);
     return products;
   },
 
@@ -237,11 +330,13 @@ export const DataStore = {
         id: product.id || `p-${Date.now()}`,
         inStock: product.inStock !== false,
         stockCount: Number(product.stockCount) || 20,
+        sortOrder: -Date.now(),
       };
       updated = [targetProduct, ...products];
     }
     this.saveProducts(updated);
     this.apiPost('/api/products', targetProduct);
+    this.cloudSetProduct(targetProduct);
     return updated;
   },
 
@@ -249,6 +344,7 @@ export const DataStore = {
     const products = this.getProducts().filter((p) => p.id !== productId);
     this.saveProducts(products);
     this.apiPost('/api/products/delete', { productId });
+    this.cloudDeleteProduct(productId);
     return products;
   },
 
@@ -260,7 +356,9 @@ export const DataStore = {
         const parsed = JSON.parse(data);
         if (parsed.length > 0) return parsed;
       }
-    } catch (e) {}
+    } catch {
+      // ignore storage errors
+    }
     localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(SEED_ORDERS));
     return SEED_ORDERS;
   },
@@ -280,24 +378,25 @@ export const DataStore = {
     const updated = [newOrder, ...orders];
     this.saveOrders(updated);
 
-    // Broadcast new order to notify admin & rider dashboards
     this.broadcastEvent({ type: 'NEW_ORDER', payload: newOrder });
     sound.playSuccessChime();
 
     this.apiPost('/api/orders', newOrder);
+    this.cloudCreateOrder(newOrder);
     return newOrder;
   },
 
   updateOrderStatus(orderId, newStatus, riderNotes = '') {
     const orders = this.getOrders();
     let updatedOrder = null;
+    const updatedAt = new Date().toISOString();
     const updated = orders.map((o) => {
       if (o.id === orderId) {
         updatedOrder = {
           ...o,
           orderStatus: newStatus,
           riderNotes: riderNotes || o.riderNotes || '',
-          updatedAt: new Date().toISOString(),
+          updatedAt,
         };
         return updatedOrder;
       }
@@ -307,6 +406,7 @@ export const DataStore = {
     this.saveOrders(updated);
     if (updatedOrder) {
       this.broadcastEvent({ type: 'ORDER_STATUS_CHANGED', payload: updatedOrder });
+      this.cloudUpdateOrderStatus(orderId, newStatus, updatedOrder.riderNotes, updatedAt);
     }
     this.apiPost('/api/orders/status', { orderId, status: newStatus, riderNotes });
     return updated;
@@ -317,7 +417,7 @@ export const DataStore = {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.CART);
       return data ? JSON.parse(data) : [];
-    } catch (e) {
+    } catch {
       return [];
     }
   },
@@ -337,7 +437,9 @@ export const DataStore = {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.USER);
       if (data) return JSON.parse(data);
-    } catch (e) {}
+    } catch {
+      // ignore storage errors
+    }
     const defaultUser = {
       id: 'usr-default',
       name: 'Sunil Wickramasinghe',
@@ -366,10 +468,12 @@ export const DataStore = {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.LOCATION);
       if (data) return JSON.parse(data);
-    } catch (e) {}
+    } catch {
+      // ignore storage errors
+    }
     return {
-      status: 'prompt', // 'prompt' | 'granted' | 'denied'
-      coords: null, // { lat, lng }
+      status: 'prompt',
+      coords: null,
       formattedAddress: '',
       houseNo: '',
       landmark: '',
@@ -384,95 +488,259 @@ export const DataStore = {
   },
 
   // --- REAL-TIME BROADCAST SYNC ---
-  broadcastEvent(event) {
+  broadcastEvent(event, includeCurrentTab = false) {
+    if (includeCurrentTab) {
+      localListeners.forEach((fn) => {
+        try {
+          fn(event);
+        } catch {
+          // ignore listener error
+        }
+      });
+    }
     if (broadcast) {
       try {
         broadcast.postMessage(event);
-      } catch (e) {}
+      } catch {
+        // ignore channel closed
+      }
     }
   },
 
   subscribe(listener) {
-    if (!broadcast) return () => {};
+    localListeners.add(listener);
     const handler = (msgEvent) => {
       listener(msgEvent.data);
     };
-    broadcast.addEventListener('message', handler);
+    if (broadcast) {
+      broadcast.addEventListener('message', handler);
+    }
     return () => {
-      broadcast.removeEventListener('message', handler);
+      localListeners.delete(listener);
+      if (broadcast) {
+        broadcast.removeEventListener('message', handler);
+      }
     };
   },
 
-  // Helper to send updates to shared server database
+  // --- FIRESTORE CLOUD SYNC OPERATIONS ---
+  async cloudSetProduct(product) {
+    const db = getFirestoreDb();
+    if (!db || !product?.id) return;
+    try {
+      await setDoc(doc(db, 'products', product.id), sanitizeForFirestore(product), { merge: true });
+    } catch (err) {
+      console.warn('Firestore product write failed:', err);
+    }
+  },
+
+  async cloudBatchSetProducts(productsList) {
+    const db = getFirestoreDb();
+    if (!db || !productsList?.length) return;
+    try {
+      const batch = writeBatch(db);
+      productsList.forEach((p) => {
+        if (p?.id) {
+          batch.set(doc(db, 'products', p.id), sanitizeForFirestore(p), { merge: true });
+        }
+      });
+      await batch.commit();
+    } catch (err) {
+      console.warn('Firestore batch product update failed:', err);
+    }
+  },
+
+  async cloudDeleteProduct(productId) {
+    const db = getFirestoreDb();
+    if (!db || !productId) return;
+    try {
+      await deleteDoc(doc(db, 'products', productId));
+    } catch (err) {
+      console.warn('Firestore product delete failed:', err);
+    }
+  },
+
+  async cloudCreateOrder(order) {
+    const db = getFirestoreDb();
+    if (!db || !order?.id) return;
+    try {
+      await setDoc(doc(db, 'orders', order.id), sanitizeForFirestore(order));
+    } catch (err) {
+      console.warn('Firestore order create failed:', err);
+    }
+  },
+
+  async cloudUpdateOrderStatus(orderId, orderStatus, riderNotes, updatedAt) {
+    const db = getFirestoreDb();
+    if (!db || !orderId) return;
+    try {
+      await updateDoc(doc(db, 'orders', orderId), {
+        orderStatus,
+        riderNotes: riderNotes || '',
+        updatedAt: updatedAt || new Date().toISOString(),
+      });
+    } catch (err) {
+      console.warn('Firestore order status update failed:', err);
+    }
+  },
+
+  initCloudSync() {
+    const db = getFirestoreDb();
+    if (!db) return false;
+
+    // 1. Real-time Products Catalog Listener
+    onSnapshot(
+      collection(db, 'products'),
+      async (snapshot) => {
+        cloudStatus = 'connected';
+        this.broadcastEvent({ type: 'SYNC_STATUS_CHANGED', payload: this.getSyncMode() }, true);
+
+        if (snapshot.empty) {
+          if (!cloudSeedAttempted) {
+            cloudSeedAttempted = true;
+            try {
+              const metaRef = doc(db, 'meta', 'catalog');
+              const metaSnap = await getDoc(metaRef);
+              if (!metaSnap.exists()) {
+                const batch = writeBatch(db);
+                INITIAL_PRODUCTS.forEach((p, idx) => {
+                  batch.set(doc(db, 'products', p.id), sanitizeForFirestore({ ...p, sortOrder: idx }));
+                });
+                batch.set(metaRef, { seededAt: new Date().toISOString(), count: INITIAL_PRODUCTS.length });
+                await batch.commit();
+              }
+            } catch (err) {
+              console.warn('Initial product cloud seed failed:', err);
+            }
+          }
+          return;
+        }
+
+        const cloudProducts = sortProducts(snapshot.docs.map((d) => ({ ...d.data(), id: d.id })));
+        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(cloudProducts));
+        this.broadcastEvent({ type: 'PRODUCTS_UPDATED', payload: cloudProducts }, true);
+      },
+      (err) => {
+        console.warn('Firestore products listener error:', err);
+        cloudStatus = 'error';
+        this.broadcastEvent({ type: 'SYNC_STATUS_CHANGED', payload: this.getSyncMode() }, true);
+      }
+    );
+
+    // 2. Real-time Orders Listener
+    const ordersQuery = query(collection(db, 'orders'), orderBy('createdAt', 'desc'));
+    onSnapshot(
+      ordersQuery,
+      async (snapshot) => {
+        if (snapshot.empty) {
+          if (!cloudOrdersSeedAttempted) {
+            cloudOrdersSeedAttempted = true;
+            try {
+              const metaRef = doc(db, 'meta', 'orders');
+              const metaSnap = await getDoc(metaRef);
+              if (!metaSnap.exists()) {
+                const batch = writeBatch(db);
+                SEED_ORDERS.forEach((o) => {
+                  batch.set(doc(db, 'orders', o.id), sanitizeForFirestore(o));
+                });
+                batch.set(metaRef, { seededAt: new Date().toISOString() });
+                await batch.commit();
+              }
+            } catch (err) {
+              console.warn('Initial orders cloud seed failed:', err);
+            }
+          }
+          return;
+        }
+
+        const cloudOrders = snapshot.docs.map((d) => ({ ...d.data(), id: d.id }));
+        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(cloudOrders));
+        this.broadcastEvent({ type: 'ORDERS_SYNCED', payload: cloudOrders }, true);
+      },
+      (err) => {
+        console.warn('Firestore orders listener error:', err);
+      }
+    );
+
+    return true;
+  },
+
+  // Helper to send updates to local Vite dev server database (when running locally)
   async apiPost(url, payload) {
-    if (backendAvailable === false) return;
+    if (backendAvailable === false || isFirebaseConfigured()) return;
     try {
       await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-    } catch (e) {
+    } catch {
       // offline / quiet fail
     }
   },
 
-  // Initial Sync from shared server (active in Vite dev server mode)
+  // Initial Sync from local dev server (when running Vite dev middleware without Firebase)
   async syncFromServer() {
-    if (backendAvailable === false) return null;
+    if (backendAvailable === false || isFirebaseConfigured()) return null;
     try {
       const res = await fetch('/api/sync');
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok || !contentType.includes('application/json')) {
         backendAvailable = false;
+        this.broadcastEvent({ type: 'SYNC_STATUS_CHANGED', payload: this.getSyncMode() }, true);
         return null;
       }
       backendAvailable = true;
+      this.broadcastEvent({ type: 'SYNC_STATUS_CHANGED', payload: this.getSyncMode() }, true);
       const data = await res.json();
       if (data && data.products && data.products.length > 0) {
         currentDbVersion = data.version || 1;
         localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(data.products));
         if (data.orders) {
           localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(data.orders));
-          this.broadcastEvent({ type: 'ORDERS_SYNCED', payload: data.orders });
+          this.broadcastEvent({ type: 'ORDERS_SYNCED', payload: data.orders }, true);
         }
-        this.broadcastEvent({ type: 'PRODUCTS_UPDATED', payload: data.products });
+        this.broadcastEvent({ type: 'PRODUCTS_UPDATED', payload: data.products }, true);
         return data;
       }
-    } catch (e) {
+    } catch {
       backendAvailable = false;
+      this.broadcastEvent({ type: 'SYNC_STATUS_CHANGED', payload: this.getSyncMode() }, true);
     }
     return null;
   },
 };
 
-// Automatic multi-device sync loop (when local dev backend is available)
+// Automatic multi-device sync startup
 if (typeof window !== 'undefined') {
-  DataStore.syncFromServer().then((synced) => {
-    if (!synced) return;
-    // Fast 2.5-second poll to detect changes made on any other device
-    const pollId = setInterval(async () => {
-      if (backendAvailable === false) {
-        clearInterval(pollId);
-        return;
-      }
-      try {
-        const res = await fetch('/api/version');
-        const contentType = res.headers.get('content-type') || '';
-        if (res.ok && contentType.includes('application/json')) {
-          const { version } = await res.json();
-          if (version && version > currentDbVersion) {
-            currentDbVersion = version;
-            DataStore.syncFromServer();
+  const cloudStarted = DataStore.initCloudSync();
+
+  if (!cloudStarted) {
+    DataStore.syncFromServer().then((synced) => {
+      if (!synced) return;
+      const pollId = setInterval(async () => {
+        if (backendAvailable === false) {
+          clearInterval(pollId);
+          return;
+        }
+        try {
+          const res = await fetch('/api/version');
+          const contentType = res.headers.get('content-type') || '';
+          if (res.ok && contentType.includes('application/json')) {
+            const { version } = await res.json();
+            if (version && version > currentDbVersion) {
+              currentDbVersion = version;
+              DataStore.syncFromServer();
+            }
+          } else {
+            backendAvailable = false;
+            clearInterval(pollId);
           }
-        } else {
+        } catch {
           backendAvailable = false;
           clearInterval(pollId);
         }
-      } catch (e) {
-        backendAvailable = false;
-        clearInterval(pollId);
-      }
-    }, 2500);
-  });
+      }, 2500);
+    });
+  }
 }

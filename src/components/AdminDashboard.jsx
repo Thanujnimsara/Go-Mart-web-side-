@@ -32,6 +32,7 @@ import {
   Percent
 } from 'lucide-react';
 import { sound } from '../services/sound';
+import { DataStore } from '../services/dataStore';
 import InteractiveMap from './InteractiveMap';
 import DigitalInvoice from './DigitalInvoice';
 
@@ -82,6 +83,16 @@ export default function AdminDashboard({
   const [inlineEditingPrices, setInlineEditingPrices] = useState({});
   const [inlineEditingDiscounts, setInlineEditingDiscounts] = useState({});
   const [toastMessage, setToastMessage] = useState('');
+  const [syncMode, setSyncMode] = useState(() => DataStore.getSyncMode());
+
+  useEffect(() => {
+    const unsub = DataStore.subscribe((evt) => {
+      if (evt.type === 'SYNC_STATUS_CHANGED') {
+        setSyncMode(evt.payload);
+      }
+    });
+    return () => unsub();
+  }, []);
 
   // Auto-play alert on new incoming orders if sound enabled
   useEffect(() => {
@@ -256,10 +267,18 @@ export default function AdminDashboard({
               <SlidersHorizontal className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-lg font-black text-slate-900">Admin Control Center</h1>
-                <span className="text-[10px] font-black bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full uppercase">
-                  Live Sync Active
+                <span
+                  className={`text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase ${
+                    syncMode.status === 'connected'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : syncMode.status === 'error'
+                      ? 'bg-red-100 text-red-700'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {syncMode.label}
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium">
@@ -1196,16 +1215,42 @@ function ProductEditModal({ product, onClose, onSave, onDelete }) {
 
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (uploadEvent) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (uploadEvent) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 600;
+        let { width, height } = img;
+        if (width > maxSide || height > maxSide) {
+          if (width > height) {
+            height = Math.round((height * maxSide) / width);
+            width = maxSide;
+          } else {
+            width = Math.round((width * maxSide) / height);
+            height = maxSide;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.8);
+        setFormData((prev) => ({
+          ...prev,
+          image: compressed,
+        }));
+      };
+      img.onerror = () => {
         setFormData((prev) => ({
           ...prev,
           image: uploadEvent.target.result,
         }));
       };
-      reader.readAsDataURL(file);
-    }
+      img.src = uploadEvent.target.result;
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSubmit = (e) => {

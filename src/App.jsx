@@ -74,6 +74,10 @@ export default function App() {
         setProducts(event.payload);
       } else if (event.type === 'ORDERS_SYNCED') {
         setOrders(event.payload);
+        setActiveInvoiceOrder((curr) => {
+          if (!curr) return null;
+          return event.payload.find((o) => o.id === curr.id) || curr;
+        });
       } else if (event.type === 'CART_UPDATED') {
         setCart(event.payload);
       } else if (event.type === 'LOCATION_UPDATED') {
