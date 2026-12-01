@@ -414,7 +414,7 @@ export const INITIAL_PRODUCTS = [
     category: 'produce',
     price: 380,
     unit: '500 g pack',
-    image: './products/p-26.jpg',
+    image: './products/p-26.jpg?v=2',
     inStock: true,
     stockCount: 50,
     discountPercent: 0,
