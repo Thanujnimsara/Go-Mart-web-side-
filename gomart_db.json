@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "products": [
     {
       "id": "p-1",
@@ -639,7 +639,7 @@
       "category": "dairy",
       "price": 480,
       "unit": "1 Liter clay pot",
-      "image": "./products/p-46.jpg",
+      "image": "./products/p-46.jpg?v=2",
       "inStock": true,
       "stockCount": 25,
       "discountPercent": 0,
@@ -653,7 +653,7 @@
       "category": "dairy",
       "price": 850,
       "unit": "375 ml bottle",
-      "image": "./products/p-47.jpg",
+      "image": "./products/p-47.jpg?v=2",
       "inStock": true,
       "stockCount": 20,
       "discountPercent": 0,
