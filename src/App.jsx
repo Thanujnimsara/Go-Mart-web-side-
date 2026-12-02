@@ -39,6 +39,7 @@ export default function App() {
   const [riders, setRiders] = useState(() => DataStore.getRiders());
   const [currentRider, setCurrentRider] = useState(() => DataStore.getRiderSession());
   const [storePickup, setStorePickup] = useState(() => DataStore.getStorePickup());
+  const [partnerShops, setPartnerShops] = useState(() => DataStore.getPartnerShops());
   const [cart, setCart] = useState(() => DataStore.getCart());
   const [currentUser, setCurrentUser] = useState(() => DataStore.getUser());
   const [currentLocation, setCurrentLocation] = useState(() => DataStore.getLocation());
@@ -110,6 +111,8 @@ export default function App() {
         setCurrentRider(event.payload);
       } else if (event.type === 'STORE_PICKUP_UPDATED') {
         setStorePickup(event.payload);
+      } else if (event.type === 'PARTNER_SHOPS_UPDATED') {
+        setPartnerShops(event.payload);
       }
     });
 
@@ -177,9 +180,31 @@ export default function App() {
   };
 
   // Admin / Rider order status update
-  const handleUpdateOrderStatus = (orderId, newStatus, riderNotes, assignedRider = null) => {
-    const updatedList = DataStore.updateOrderStatus(orderId, newStatus, riderNotes, assignedRider);
+  const handleUpdateOrderStatus = (
+    orderId,
+    newStatus,
+    riderNotes,
+    assignedRider = null,
+    extraFields = {}
+  ) => {
+    const updatedList = DataStore.updateOrderStatus(
+      orderId,
+      newStatus,
+      riderNotes,
+      assignedRider,
+      extraFields
+    );
     setOrders(updatedList);
+  };
+
+  const handleAssignOrderShop = (orderId, pickupShop) => {
+    const updatedList = DataStore.updateOrderFields(orderId, { pickupLocation: pickupShop });
+    setOrders(updatedList);
+  };
+
+  const handleUpdatePartnerShops = async (shops) => {
+    const saved = await DataStore.savePartnerShops(shops);
+    setPartnerShops(saved);
   };
 
   const handleUpdateRiderStatus = async (username, verificationStatus) => {
@@ -495,7 +520,10 @@ export default function App() {
             customers={customers}
             riders={riders}
             storePickup={storePickup}
+            partnerShops={partnerShops}
             onUpdateStorePickup={handleUpdateStorePickup}
+            onUpdatePartnerShops={handleUpdatePartnerShops}
+            onAssignOrderShop={handleAssignOrderShop}
             onUpdateRiderStatus={handleUpdateRiderStatus}
             onUpdateOrderStatus={handleUpdateOrderStatus}
             onUpdateProductStock={handleUpdateProductStock}

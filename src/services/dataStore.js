@@ -24,16 +24,54 @@ const STORAGE_KEYS = {
   RIDERS: 'gomart_riders_v1',
   RIDER_SESSION: 'gomart_rider_session_v1',
   STORE_PICKUP: 'gomart_store_pickup_v1',
+  PARTNER_SHOPS: 'gomart_partner_shops_v1',
   LOCATION: 'gomart_location_v1',
 };
 
 export const DEFAULT_STORE_PICKUP = {
-  name: 'Go Mart Express Hub',
+  id: 'shop-gomart-hq',
+  name: 'Go Mart Express Hub (Colombo 03)',
   lat: 6.9271,
   lng: 79.8612,
   formattedAddress: 'No. 145, Galle Road, Colombo 03, Sri Lanka',
   phone: '+94 11 234 5678',
 };
+
+export const DEFAULT_PARTNER_SHOPS = [
+  DEFAULT_STORE_PICKUP,
+  {
+    id: 'shop-foodcity-cmb03',
+    name: 'Cargills Food City - Colombo 03',
+    lat: 6.9061,
+    lng: 79.8529,
+    formattedAddress: 'No. 40, Duplication Road, Colombo 03',
+    phone: '+94 11 244 0000',
+  },
+  {
+    id: 'shop-keells-rajagiriya',
+    name: 'Keells Super - Rajagiriya',
+    lat: 6.9096,
+    lng: 79.895,
+    formattedAddress: 'Parliament Road, Rajagiriya',
+    phone: '+94 11 286 7000',
+  },
+  {
+    id: 'shop-arpico-hydepark',
+    name: 'Arpico Supercentre - Hyde Park',
+    lat: 6.9189,
+    lng: 79.8595,
+    formattedAddress: 'No. 69, Hyde Park Corner, Colombo 02',
+    phone: '+94 11 268 8800',
+  },
+  {
+    id: 'shop-laugfs-nugegoda',
+    name: 'LAUGFS Super - Nugegoda',
+    lat: 6.8649,
+    lng: 79.8997,
+    formattedAddress: 'Stanley Thilakaratne Mawatha, Nugegoda',
+    phone: '+94 11 282 1100',
+  },
+];
 
 // Seed sample orders if none exist
 const SEED_ORDERS = [
@@ -413,6 +451,8 @@ export const DataStore = {
       id: `GM-${Math.floor(1000 + Math.random() * 9000)}`,
       createdAt: new Date().toISOString(),
       orderStatus: 'Pending',
+      deliveryStage: 'new_ping',
+      pickupLocation: orderData.pickupLocation || this.getStorePickup(),
     };
     const updated = [newOrder, ...orders];
     this.saveOrders(updated);
@@ -425,7 +465,7 @@ export const DataStore = {
     return newOrder;
   },
 
-  updateOrderStatus(orderId, newStatus, riderNotes = '', assignedRider = null) {
+  updateOrderStatus(orderId, newStatus, riderNotes = '', assignedRider = null, extraFields = {}) {
     const orders = this.getOrders();
     let updatedOrder = null;
     const updatedAt = new Date().toISOString();
@@ -433,9 +473,10 @@ export const DataStore = {
       if (o.id === orderId) {
         updatedOrder = {
           ...o,
+          ...extraFields,
           orderStatus: newStatus,
           riderNotes: riderNotes || o.riderNotes || '',
-          assignedRider: assignedRider || o.assignedRider || null,
+          assignedRider: assignedRider !== null ? assignedRider : o.assignedRider || null,
           updatedAt,
         };
         return updatedOrder;
@@ -446,15 +487,42 @@ export const DataStore = {
     this.saveOrders(updated);
     if (updatedOrder) {
       this.broadcastEvent({ type: 'ORDER_STATUS_CHANGED', payload: updatedOrder });
-      this.cloudUpdateOrderStatus(
-        orderId,
-        newStatus,
-        updatedOrder.riderNotes,
+      this.cloudUpdateOrderFields(orderId, {
+        orderStatus: newStatus,
+        riderNotes: updatedOrder.riderNotes,
+        assignedRider: updatedOrder.assignedRider,
+        deliveryStage: updatedOrder.deliveryStage,
+        pickupLocation: updatedOrder.pickupLocation,
+        handoverNote: updatedOrder.handoverNote,
+        declinedByRiders: updatedOrder.declinedByRiders,
         updatedAt,
-        updatedOrder.assignedRider
-      );
+      });
     }
     this.apiPost('/api/orders/status', { orderId, status: newStatus, riderNotes });
+    return updated;
+  },
+
+  updateOrderFields(orderId, fields) {
+    const orders = this.getOrders();
+    let updatedOrder = null;
+    const updatedAt = new Date().toISOString();
+    const updated = orders.map((o) => {
+      if (o.id === orderId) {
+        updatedOrder = {
+          ...o,
+          ...fields,
+          updatedAt,
+        };
+        return updatedOrder;
+      }
+      return o;
+    });
+
+    this.saveOrders(updated);
+    if (updatedOrder) {
+      this.broadcastEvent({ type: 'ORDER_STATUS_CHANGED', payload: updatedOrder });
+      this.cloudUpdateOrderFields(orderId, { ...fields, updatedAt });
+    }
     return updated;
   },
 
@@ -987,6 +1055,39 @@ export const DataStore = {
     return clean;
   },
 
+  getPartnerShops() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.PARTNER_SHOPS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_PARTNER_SHOPS;
+  },
+
+  async savePartnerShops(shops) {
+    const cleanList = Array.isArray(shops) && shops.length > 0 ? shops : DEFAULT_PARTNER_SHOPS;
+    localStorage.setItem(STORAGE_KEYS.PARTNER_SHOPS, JSON.stringify(cleanList));
+    this.broadcastEvent({ type: 'PARTNER_SHOPS_UPDATED', payload: cleanList }, true);
+
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        await setDoc(
+          doc(db, 'meta', 'partnerShops'),
+          sanitizeForFirestore({ list: cleanList, updatedAt: new Date().toISOString() }),
+          { merge: true }
+        );
+      } catch (err) {
+        console.warn('Firestore partner shops save failed:', err);
+      }
+    }
+    return cleanList;
+  },
+
   applyCustomerDetailsToLocation(customer) {
     if (!customer) return;
     const currentLoc = this.getLocation();
@@ -1111,22 +1212,27 @@ export const DataStore = {
     }
   },
 
-  async cloudUpdateOrderStatus(orderId, orderStatus, riderNotes, updatedAt, assignedRider = null) {
+  async cloudUpdateOrderFields(orderId, fields) {
     const db = getFirestoreDb();
     if (!db || !orderId) return;
     try {
-      const payload = {
-        orderStatus,
-        riderNotes: riderNotes || '',
-        updatedAt: updatedAt || new Date().toISOString(),
-      };
-      if (assignedRider) {
-        payload.assignedRider = sanitizeForFirestore(assignedRider);
-      }
-      await updateDoc(doc(db, 'orders', orderId), payload);
+      const clean = sanitizeForFirestore({
+        ...fields,
+        updatedAt: fields.updatedAt || new Date().toISOString(),
+      });
+      await updateDoc(doc(db, 'orders', orderId), clean);
     } catch (err) {
-      console.warn('Firestore order status update failed:', err);
+      console.warn('Firestore order fields update failed:', err);
     }
+  },
+
+  async cloudUpdateOrderStatus(orderId, orderStatus, riderNotes, updatedAt, assignedRider = null) {
+    return this.cloudUpdateOrderFields(orderId, {
+      orderStatus,
+      riderNotes: riderNotes || '',
+      assignedRider,
+      updatedAt,
+    });
   },
 
   initCloudSync() {
@@ -1261,6 +1367,21 @@ export const DataStore = {
       },
       (err) => {
         console.warn('Firestore storeConfig listener error:', err);
+      }
+    );
+
+    // 6. Real-time Partner Pickup Shops Listener
+    onSnapshot(
+      doc(db, 'meta', 'partnerShops'),
+      (snap) => {
+        if (snap.exists() && Array.isArray(snap.data()?.list) && snap.data().list.length > 0) {
+          const shops = snap.data().list;
+          localStorage.setItem(STORAGE_KEYS.PARTNER_SHOPS, JSON.stringify(shops));
+          this.broadcastEvent({ type: 'PARTNER_SHOPS_UPDATED', payload: shops }, true);
+        }
+      },
+      (err) => {
+        console.warn('Firestore partnerShops listener error:', err);
       }
     );
 

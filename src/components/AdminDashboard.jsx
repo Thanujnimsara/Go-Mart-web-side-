@@ -34,10 +34,11 @@ import {
   ShieldCheck,
   Store,
   Landmark,
-  CreditCard
+  CreditCard,
+  BellRing
 } from 'lucide-react';
 import { sound } from '../services/sound';
-import { DataStore, DEFAULT_STORE_PICKUP } from '../services/dataStore';
+import { DataStore, DEFAULT_STORE_PICKUP, DEFAULT_PARTNER_SHOPS } from '../services/dataStore';
 import InteractiveMap from './InteractiveMap';
 import DigitalInvoice from './DigitalInvoice';
 
@@ -197,7 +198,10 @@ export default function AdminDashboard({
   customers = [],
   riders = [],
   storePickup = DEFAULT_STORE_PICKUP,
+  partnerShops = DEFAULT_PARTNER_SHOPS,
   onUpdateStorePickup,
+  onUpdatePartnerShops,
+  onAssignOrderShop,
   onUpdateRiderStatus,
   onUpdateOrderStatus,
   onUpdateProductStock,
@@ -215,9 +219,12 @@ export default function AdminDashboard({
   const [activeTab, setActiveTab] = useState('inventory'); // Default to inventory so user directly sees product manager
   const [statusFilter, setStatusFilter] = useState('all');
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [adminRingMutedForIds, setAdminRingMutedForIds] = useState([]);
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState(null);
   const [editingPickup, setEditingPickup] = useState(false);
   const [pickupForm, setPickupForm] = useState(() => storePickup || DEFAULT_STORE_PICKUP);
+  const [newShopForm, setNewShopForm] = useState({ name: '', formattedAddress: '', phone: '', lat: 6.9271, lng: 79.8612 });
+  const [showAddShopForm, setShowAddShopForm] = useState(false);
   const [expandedRiderDocs, setExpandedRiderDocs] = useState({});
   
   // Inventory form state
@@ -241,12 +248,21 @@ export default function AdminDashboard({
     return () => unsub();
   }, []);
 
-  // Auto-play alert on new incoming orders if sound enabled
+  const unackedPendingOrder = orders.find(
+    (o) => o.orderStatus === 'Pending' && !adminRingMutedForIds.includes(o.id)
+  );
+
+  // Uber-style repeating order ping on Admin dashboard whenever a new Pending order arrives
   useEffect(() => {
-    if (orders.length > 0 && orders[0]?.orderStatus === 'Pending' && soundEnabled) {
-      sound.playIncomingOrderAlert();
+    if (isAuthenticated && unackedPendingOrder && soundEnabled) {
+      sound.startUberOrderRing(2800);
+    } else {
+      sound.stopUberOrderRing();
     }
-  }, [orders.length]);
+    return () => {
+      sound.stopUberOrderRing();
+    };
+  }, [isAuthenticated, unackedPendingOrder?.id, soundEnabled]);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -465,8 +481,10 @@ export default function AdminDashboard({
             {/* Audio Alert Toggle */}
             <button
               onClick={() => {
-                setSoundEnabled(!soundEnabled);
-                if (!soundEnabled) sound.playIncomingOrderAlert();
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) sound.playUberDriverPing();
+                else sound.stopUberOrderRing();
               }}
               className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                 soundEnabled
@@ -493,6 +511,61 @@ export default function AdminDashboard({
       </div>
 
       <div className="max-w-7xl mx-auto px-4 py-6 space-y-6">
+
+        {/* UBER-STYLE INCOMING ORDER ALERT BANNER FOR ADMIN */}
+        {unackedPendingOrder && (
+          <div className="bg-slate-900 text-white rounded-3xl p-4 sm:p-5 border-2 border-[#36A84C] shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-[#36A84C] flex items-center justify-center shrink-0 animate-bounce">
+                <BellRing className="w-6 h-6 text-white" />
+              </div>
+              <div className="text-xs space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[10px] font-black uppercase tracking-wider bg-[#F69B19] text-white px-2 py-0.5 rounded-full">
+                    New Incoming Order Ringing
+                  </span>
+                  <span className="font-black text-sm text-white">{unackedPendingOrder.id}</span>
+                  <span className="font-bold text-[#7DC242]">
+                    Rs. {unackedPendingOrder.grandTotal?.toLocaleString()}
+                  </span>
+                </div>
+                <p className="text-slate-200 font-semibold">
+                  🏪 <strong>Pickup Shop:</strong> {unackedPendingOrder.pickupLocation?.name || storePickup?.name || DEFAULT_STORE_PICKUP.name}
+                </p>
+                <p className="text-slate-300">
+                  📍 <strong>Customer:</strong> {unackedPendingOrder.customer?.name} ({unackedPendingOrder.customer?.phone}) — {unackedPendingOrder.location?.formattedAddress}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  sound.stopUberOrderRing();
+                  setAdminRingMutedForIds((prev) => [...prev, unackedPendingOrder.id]);
+                  sound.playClick();
+                }}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs cursor-pointer"
+              >
+                Silence Ring
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.stopUberOrderRing();
+                  setAdminRingMutedForIds((prev) => [...prev, unackedPendingOrder.id]);
+                  setActiveTab('orders');
+                  setStatusFilter('Pending');
+                  sound.playSuccessChime();
+                }}
+                className="px-4 py-2 rounded-xl bg-[#36A84C] hover:bg-[#2d8d3f] text-white font-black text-xs shadow-md cursor-pointer"
+              >
+                Open & Dispatch Order →
+              </button>
+            </div>
+          </div>
+        )}
         
         {/* KPI Analytics Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4">
@@ -838,52 +911,137 @@ export default function AdminDashboard({
               </div>
 
               {editingPickup && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100">
-                  <input
-                    type="text"
-                    placeholder="Store / Branch Name"
-                    value={pickupForm.name || ''}
-                    onChange={(e) => setPickupForm({ ...pickupForm, name: e.target.value })}
-                    className="px-3 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-[#36A84C]"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Store Full Address"
-                    value={pickupForm.formattedAddress || ''}
-                    onChange={(e) => setPickupForm({ ...pickupForm, formattedAddress: e.target.value })}
-                    className="px-3 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-[#36A84C] sm:col-span-2"
-                  />
-                  <div className="flex items-center gap-1.5">
+                <div className="space-y-3 pt-3 border-t border-slate-100">
+                  {/* Partner Shops Quick Switcher */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-500 mr-1">Switch Active Shop:</span>
+                    {partnerShops.map((shop) => {
+                      const active = storePickup?.name === shop.name;
+                      return (
+                        <button
+                          key={shop.id || shop.name}
+                          type="button"
+                          onClick={() => {
+                            setPickupForm(shop);
+                            sound.playClick();
+                          }}
+                          className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
+                            active
+                              ? 'bg-[#36A84C] text-white border-[#36A84C]'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {shop.name}
+                        </button>
+                      );
+                    })}
                     <button
                       type="button"
-                      onClick={() => {
-                        if (!navigator.geolocation) return;
-                        navigator.geolocation.getCurrentPosition((pos) => {
-                          setPickupForm((prev) => ({
-                            ...prev,
-                            lat: Number(pos.coords.latitude.toFixed(6)),
-                            lng: Number(pos.coords.longitude.toFixed(6)),
-                          }));
-                        });
-                      }}
-                      className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] cursor-pointer"
+                      onClick={() => setShowAddShopForm(!showAddShopForm)}
+                      className="px-2.5 py-1 rounded-xl text-[11px] font-black bg-[#F69B19]/15 text-[#d97706] hover:bg-[#F69B19]/25 cursor-pointer"
                     >
-                      Use GPS
+                      + Add Partner Shop
                     </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        sound.playSuccessChime();
-                        if (onUpdateStorePickup) {
-                          await onUpdateStorePickup(pickupForm);
-                        }
-                        setEditingPickup(false);
-                        showToast('✓ Store Pickup Location synced live to all Riders!');
-                      }}
-                      className="flex-1 px-3 py-2 rounded-xl bg-[#36A84C] hover:bg-[#2d8d3f] text-white font-black cursor-pointer"
-                    >
-                      Save Pickup Hub
-                    </button>
+                  </div>
+
+                  {showAddShopForm && (
+                    <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 grid grid-cols-1 sm:grid-cols-4 gap-2">
+                      <input
+                        type="text"
+                        placeholder="New Shop Name (e.g. Cargills Food City)"
+                        value={newShopForm.name}
+                        onChange={(e) => setNewShopForm({ ...newShopForm, name: e.target.value })}
+                        className="px-2.5 py-1.5 rounded-xl border border-amber-200 bg-white outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Shop Address"
+                        value={newShopForm.formattedAddress}
+                        onChange={(e) => setNewShopForm({ ...newShopForm, formattedAddress: e.target.value })}
+                        className="px-2.5 py-1.5 rounded-xl border border-amber-200 bg-white outline-none sm:col-span-2"
+                      />
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          placeholder="Shop Phone"
+                          value={newShopForm.phone}
+                          onChange={(e) => setNewShopForm({ ...newShopForm, phone: e.target.value })}
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-amber-200 bg-white outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!newShopForm.name.trim() || !newShopForm.formattedAddress.trim()) return;
+                            const createdShop = {
+                              id: `shop-${Date.now()}`,
+                              name: newShopForm.name.trim(),
+                              formattedAddress: newShopForm.formattedAddress.trim(),
+                              phone: newShopForm.phone.trim(),
+                              lat: Number(newShopForm.lat) || 6.9271,
+                              lng: Number(newShopForm.lng) || 79.8612,
+                            };
+                            const nextList = [...partnerShops, createdShop];
+                            if (onUpdatePartnerShops) await onUpdatePartnerShops(nextList);
+                            setPickupForm(createdShop);
+                            setNewShopForm({ name: '', formattedAddress: '', phone: '', lat: 6.9271, lng: 79.8612 });
+                            setShowAddShopForm(false);
+                            showToast(`✓ Added "${createdShop.name}" to Partner Shops!`);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-[#F69B19] text-white font-black shrink-0 cursor-pointer"
+                        >
+                          Add
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <input
+                      type="text"
+                      placeholder="Store / Branch Name"
+                      value={pickupForm.name || ''}
+                      onChange={(e) => setPickupForm({ ...pickupForm, name: e.target.value })}
+                      className="px-3 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-[#36A84C]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Store Full Address"
+                      value={pickupForm.formattedAddress || ''}
+                      onChange={(e) => setPickupForm({ ...pickupForm, formattedAddress: e.target.value })}
+                      className="px-3 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-[#36A84C] sm:col-span-2"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!navigator.geolocation) return;
+                          navigator.geolocation.getCurrentPosition((pos) => {
+                            setPickupForm((prev) => ({
+                              ...prev,
+                              lat: Number(pos.coords.latitude.toFixed(6)),
+                              lng: Number(pos.coords.longitude.toFixed(6)),
+                            }));
+                          });
+                        }}
+                        className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] cursor-pointer"
+                      >
+                        Use GPS
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          sound.playSuccessChime();
+                          if (onUpdateStorePickup) {
+                            await onUpdateStorePickup(pickupForm);
+                          }
+                          setEditingPickup(false);
+                          showToast('✓ Default Store Pickup Location synced live to all Riders!');
+                        }}
+                        className="flex-1 px-3 py-2 rounded-xl bg-[#36A84C] hover:bg-[#2d8d3f] text-white font-black cursor-pointer"
+                      >
+                        Save Pickup Hub
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -924,7 +1082,7 @@ export default function AdminDashboard({
                     >
                       {/* Order Header Bar */}
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-2.5 flex-wrap">
                           <span className="font-black text-slate-900 text-base">{order.id}</span>
                           <span className="text-xs text-slate-500 font-medium">
                             {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {new Date(order.createdAt).toLocaleDateString()}
@@ -942,9 +1100,37 @@ export default function AdminDashboard({
                           >
                             {order.orderStatus}
                           </span>
+                          {order.assignedRider?.name && (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-50 text-[#15803D] border border-emerald-200 px-2 py-0.5 rounded-full">
+                              <Bike className="w-3 h-3" /> {order.assignedRider.name} ({order.deliveryStage || 'active'})
+                            </span>
+                          )}
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-200 rounded-xl px-2 py-1 text-[11px]">
+                            <Store className="w-3.5 h-3.5 text-[#15803D]" />
+                            <select
+                              value={order.pickupLocation?.name || storePickup?.name || DEFAULT_STORE_PICKUP.name}
+                              onChange={(e) => {
+                                const chosen = partnerShops.find((s) => s.name === e.target.value);
+                                if (chosen && onAssignOrderShop) {
+                                  sound.playClick();
+                                  onAssignOrderShop(order.id, chosen);
+                                  showToast(`✓ Order ${order.id} pickup set to ${chosen.name}`);
+                                }
+                              }}
+                              className="bg-transparent font-bold text-[#15803D] outline-none cursor-pointer max-w-[180px]"
+                              title="Select which Pickup Shop the Rider picks up this order from"
+                            >
+                              {partnerShops.map((s) => (
+                                <option key={s.id || s.name} value={s.name}>
+                                  {s.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
                           <button
                             onClick={() => setSelectedInvoiceOrder(order)}
                             className="px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"

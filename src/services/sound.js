@@ -3,6 +3,7 @@
 class SoundService {
   constructor() {
     this.audioCtx = null;
+    this.ringTimer = null;
   }
 
   getAudioContext() {
@@ -76,6 +77,61 @@ class SoundService {
       });
     } catch (e) {
       console.warn('Audio alert error:', e);
+    }
+  }
+
+  // Uber Eats / Uber Driver style crisp incoming trip radar ping
+  playUberDriverPing() {
+    try {
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      // Crisp bright double-radar pulse (F#5 - B5 - D#6 - B5)
+      const notes = [
+        { freq: 739.99, time: 0.0, dur: 0.14 },
+        { freq: 987.77, time: 0.12, dur: 0.14 },
+        { freq: 1244.51, time: 0.24, dur: 0.28 },
+        { freq: 987.77, time: 0.42, dur: 0.22 },
+      ];
+
+      notes.forEach(({ freq, time, dur }) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + time);
+
+        gain.gain.setValueAtTime(0.001, now + time);
+        gain.gain.linearRampToValueAtTime(0.42, now + time + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + time + dur);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(now + time);
+        osc.stop(now + time + dur + 0.03);
+      });
+
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([220, 100, 220]);
+      }
+    } catch (e) {
+      console.warn('Uber ping sound error:', e);
+    }
+  }
+
+  startUberOrderRing(intervalMs = 2400) {
+    this.stopUberOrderRing();
+    this.playUberDriverPing();
+    this.ringTimer = setInterval(() => {
+      this.playUberDriverPing();
+    }, intervalMs);
+  }
+
+  stopUberOrderRing() {
+    if (this.ringTimer) {
+      clearInterval(this.ringTimer);
+      this.ringTimer = null;
     }
   }
 
