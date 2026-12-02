@@ -21,7 +21,18 @@ const STORAGE_KEYS = {
   CART: 'gomart_cart_v1',
   USER: 'gomart_user_v1',
   CUSTOMERS: 'gomart_customers_v1',
+  RIDERS: 'gomart_riders_v1',
+  RIDER_SESSION: 'gomart_rider_session_v1',
+  STORE_PICKUP: 'gomart_store_pickup_v1',
   LOCATION: 'gomart_location_v1',
+};
+
+export const DEFAULT_STORE_PICKUP = {
+  name: 'Go Mart Express Hub',
+  lat: 6.9271,
+  lng: 79.8612,
+  formattedAddress: 'No. 145, Galle Road, Colombo 03, Sri Lanka',
+  phone: '+94 11 234 5678',
 };
 
 // Seed sample orders if none exist
@@ -414,7 +425,7 @@ export const DataStore = {
     return newOrder;
   },
 
-  updateOrderStatus(orderId, newStatus, riderNotes = '') {
+  updateOrderStatus(orderId, newStatus, riderNotes = '', assignedRider = null) {
     const orders = this.getOrders();
     let updatedOrder = null;
     const updatedAt = new Date().toISOString();
@@ -424,6 +435,7 @@ export const DataStore = {
           ...o,
           orderStatus: newStatus,
           riderNotes: riderNotes || o.riderNotes || '',
+          assignedRider: assignedRider || o.assignedRider || null,
           updatedAt,
         };
         return updatedOrder;
@@ -434,7 +446,13 @@ export const DataStore = {
     this.saveOrders(updated);
     if (updatedOrder) {
       this.broadcastEvent({ type: 'ORDER_STATUS_CHANGED', payload: updatedOrder });
-      this.cloudUpdateOrderStatus(orderId, newStatus, updatedOrder.riderNotes, updatedAt);
+      this.cloudUpdateOrderStatus(
+        orderId,
+        newStatus,
+        updatedOrder.riderNotes,
+        updatedAt,
+        updatedOrder.assignedRider
+      );
     }
     this.apiPost('/api/orders/status', { orderId, status: newStatus, riderNotes });
     return updated;
@@ -670,6 +688,305 @@ export const DataStore = {
     this.saveUser(null);
   },
 
+  // --- PICKME-STYLE RIDER ACCOUNTS, VERIFICATION & STORE PICKUP ---
+  getRiderSession() {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.RIDER_SESSION);
+      if (data) {
+        const parsed = JSON.parse(data);
+        if (parsed && parsed.username) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  },
+
+  saveRiderSession(rider) {
+    if (!rider) {
+      localStorage.removeItem(STORAGE_KEYS.RIDER_SESSION);
+      this.broadcastEvent({ type: 'RIDER_SESSION_UPDATED', payload: null });
+      return null;
+    }
+    const safeRider = stripSensitiveUserFields(rider);
+    localStorage.setItem(STORAGE_KEYS.RIDER_SESSION, JSON.stringify(safeRider));
+    this.broadcastEvent({ type: 'RIDER_SESSION_UPDATED', payload: safeRider });
+    return safeRider;
+  },
+
+  getRiders() {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.RIDERS);
+      if (data) return JSON.parse(data);
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  },
+
+  saveRidersCache(list) {
+    localStorage.setItem(STORAGE_KEYS.RIDERS, JSON.stringify(list));
+  },
+
+  async registerRider(form) {
+    const username = String(form.username || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!username || username.length < 3) {
+      throw new Error('Rider Username must be at least 3 characters (no spaces).');
+    }
+    if (!form.password || form.password.length < 4) {
+      throw new Error('Password must be at least 4 characters.');
+    }
+    if (!form.fullName?.trim() || !form.phone?.trim() || !form.nicNumber?.trim()) {
+      throw new Error('Full Name, Mobile Number, and NIC Number are required.');
+    }
+    if (!form.vehicleType?.trim() || !form.vehicleBrandModel?.trim()) {
+      throw new Error('Please select your vehicle type and model.');
+    }
+    if (form.vehicleType !== 'Bicycle / E-Bike' && (!form.licenseNumber?.trim() || !form.vehiclePlateNumber?.trim())) {
+      throw new Error('Driving License Number and Vehicle Plate Number are required.');
+    }
+
+    const passwordHash = await hashPassword(form.password);
+    const localRiders = this.getRiders();
+    if (localRiders.some((r) => r.username === username)) {
+      throw new Error(`Rider ID "@${username}" already exists. Please sign in or choose another username.`);
+    }
+
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        const existingSnap = await getDoc(doc(db, 'riders', username));
+        if (existingSnap.exists()) {
+          throw new Error(`Rider ID "@${username}" is already registered. Please sign in with your password.`);
+        }
+      } catch (err) {
+        if (err.message?.includes('already registered')) throw err;
+        console.warn('Firestore rider lookup skipped:', err);
+      }
+    }
+
+    const now = new Date().toISOString();
+    const riderIdCode = `GM-R${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const newRider = {
+      id: `rider-${username}`,
+      riderCode: riderIdCode,
+      username,
+      fullName: form.fullName.trim(),
+      phone: form.phone.trim(),
+      emergencyContactName: (form.emergencyContactName || '').trim(),
+      emergencyContactPhone: (form.emergencyContactPhone || '').trim(),
+      email: (form.email || '').trim(),
+      address: (form.address || '').trim(),
+      city: (form.city || '').trim(),
+      operatingZone: (form.operatingZone || form.city || 'Colombo').trim(),
+      nicNumber: form.nicNumber.trim().toUpperCase(),
+      licenseNumber: (form.licenseNumber || 'N/A').trim().toUpperCase(),
+      licenseExpiry: form.licenseExpiry || '',
+      vehicleType: form.vehicleType,
+      vehicleBrandModel: form.vehicleBrandModel.trim(),
+      vehiclePlateNumber: (form.vehiclePlateNumber || 'N/A').trim().toUpperCase(),
+      vehicleColor: (form.vehicleColor || '').trim(),
+      bankName: (form.bankName || '').trim(),
+      bankBranch: (form.bankBranch || '').trim(),
+      accountHolderName: (form.accountHolderName || form.fullName).trim(),
+      accountNumber: (form.accountNumber || '').trim(),
+      profilePhoto: form.profilePhoto || '',
+      nicFrontPhoto: form.nicFrontPhoto || '',
+      nicBackPhoto: form.nicBackPhoto || '',
+      licensePhoto: form.licensePhoto || '',
+      vehiclePhoto: form.vehiclePhoto || '',
+      revenueLicensePhoto: form.revenueLicensePhoto || '',
+      verificationStatus: 'Approved', // Active right away; Admin can review docs & Verify / Suspend anytime
+      isOnline: true,
+      rating: 5.0,
+      completedDeliveries: 0,
+      passwordHash,
+      createdAt: now,
+      updatedAt: now,
+      lastLoginAt: now,
+    };
+
+    if (db) {
+      await setDoc(doc(db, 'riders', username), sanitizeForFirestore(newRider));
+    }
+
+    const updatedRiders = [newRider, ...localRiders.filter((r) => r.username !== username)];
+    this.saveRidersCache(updatedRiders);
+    this.broadcastEvent({ type: 'RIDERS_SYNCED', payload: updatedRiders.map(stripSensitiveUserFields) }, true);
+
+    return this.saveRiderSession(newRider);
+  },
+
+  async loginRider(identifier, password) {
+    const cleanId = String(identifier || '').trim().toLowerCase();
+    if (!cleanId || !password) {
+      throw new Error('Please enter your Rider Username / Phone / NIC and Password.');
+    }
+
+    const inputHash = await hashPassword(password);
+    let matchedRider = null;
+
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        const directSnap = await getDoc(doc(db, 'riders', cleanId.replace(/\s+/g, '')));
+        if (directSnap.exists()) {
+          matchedRider = { ...directSnap.data(), id: directSnap.id };
+        } else {
+          const allSnap = await getDocs(collection(db, 'riders'));
+          allSnap.forEach((d) => {
+            const r = d.data();
+            if (
+              r.username === cleanId ||
+              (r.phone && r.phone.replace(/\s+/g, '').toLowerCase() === cleanId.replace(/\s+/g, '')) ||
+              (r.nicNumber && r.nicNumber.toLowerCase() === cleanId) ||
+              (r.email && r.email.toLowerCase() === cleanId)
+            ) {
+              matchedRider = { ...r, id: d.id };
+            }
+          });
+        }
+      } catch (err) {
+        console.warn('Firestore rider login lookup fallback to local:', err);
+      }
+    }
+
+    if (!matchedRider) {
+      const localRiders = this.getRiders();
+      matchedRider = localRiders.find(
+        (r) =>
+          r.username === cleanId ||
+          (r.phone && r.phone.replace(/\s+/g, '').toLowerCase() === cleanId.replace(/\s+/g, '')) ||
+          (r.nicNumber && r.nicNumber.toLowerCase() === cleanId) ||
+          (r.email && r.email.toLowerCase() === cleanId)
+      );
+    }
+
+    if (!matchedRider) {
+      throw new Error('Rider account not found. Please check your details or register as a new rider.');
+    }
+
+    if (matchedRider.passwordHash !== inputHash) {
+      throw new Error('Incorrect password. Please try again.');
+    }
+
+    const now = new Date().toISOString();
+    matchedRider = { ...matchedRider, lastLoginAt: now };
+
+    if (db) {
+      try {
+        await updateDoc(doc(db, 'riders', matchedRider.username), { lastLoginAt: now });
+      } catch {
+        // ignore non-critical timestamp update
+      }
+    }
+
+    return this.saveRiderSession(matchedRider);
+  },
+
+  async updateRiderProfile(updates) {
+    const current = this.getRiderSession();
+    if (!current?.username) return null;
+
+    const merged = {
+      ...current,
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        await setDoc(doc(db, 'riders', current.username), sanitizeForFirestore(merged), { merge: true });
+      } catch (err) {
+        console.warn('Firestore rider update failed:', err);
+      }
+    }
+
+    const localRiders = this.getRiders().map((r) =>
+      r.username === current.username ? { ...r, ...merged } : r
+    );
+    this.saveRidersCache(localRiders);
+    this.broadcastEvent({ type: 'RIDERS_SYNCED', payload: localRiders.map(stripSensitiveUserFields) }, true);
+    return this.saveRiderSession(merged);
+  },
+
+  async adminUpdateRiderStatus(username, verificationStatus) {
+    if (!username) return this.getRiders();
+    const now = new Date().toISOString();
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        await updateDoc(doc(db, 'riders', username), {
+          verificationStatus,
+          isOnline: verificationStatus === 'Suspended' ? false : undefined,
+          updatedAt: now,
+        });
+      } catch (err) {
+        console.warn('Firestore admin rider status update failed:', err);
+      }
+    }
+
+    const updatedRiders = this.getRiders().map((r) =>
+      r.username === username
+        ? {
+            ...r,
+            verificationStatus,
+            isOnline: verificationStatus === 'Suspended' ? false : r.isOnline,
+            updatedAt: now,
+          }
+        : r
+    );
+    this.saveRidersCache(updatedRiders);
+    this.broadcastEvent({ type: 'RIDERS_SYNCED', payload: updatedRiders.map(stripSensitiveUserFields) }, true);
+
+    const activeSession = this.getRiderSession();
+    if (activeSession?.username === username) {
+      this.saveRiderSession({
+        ...activeSession,
+        verificationStatus,
+        isOnline: verificationStatus === 'Suspended' ? false : activeSession.isOnline,
+      });
+    }
+    return updatedRiders;
+  },
+
+  logoutRider() {
+    this.saveRiderSession(null);
+  },
+
+  // --- STORE PICKUP HUB LOCATION ---
+  getStorePickup() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.STORE_PICKUP);
+      if (raw) return { ...DEFAULT_STORE_PICKUP, ...JSON.parse(raw) };
+    } catch {
+      // ignore storage errors
+    }
+    return DEFAULT_STORE_PICKUP;
+  },
+
+  async saveStorePickup(pickupData) {
+    const clean = {
+      ...DEFAULT_STORE_PICKUP,
+      ...pickupData,
+      updatedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(STORAGE_KEYS.STORE_PICKUP, JSON.stringify(clean));
+    this.broadcastEvent({ type: 'STORE_PICKUP_UPDATED', payload: clean }, true);
+
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        await setDoc(doc(db, 'meta', 'storeConfig'), sanitizeForFirestore(clean), { merge: true });
+      } catch (err) {
+        console.warn('Firestore store pickup save failed:', err);
+      }
+    }
+    return clean;
+  },
+
   applyCustomerDetailsToLocation(customer) {
     if (!customer) return;
     const currentLoc = this.getLocation();
@@ -794,15 +1111,19 @@ export const DataStore = {
     }
   },
 
-  async cloudUpdateOrderStatus(orderId, orderStatus, riderNotes, updatedAt) {
+  async cloudUpdateOrderStatus(orderId, orderStatus, riderNotes, updatedAt, assignedRider = null) {
     const db = getFirestoreDb();
     if (!db || !orderId) return;
     try {
-      await updateDoc(doc(db, 'orders', orderId), {
+      const payload = {
         orderStatus,
         riderNotes: riderNotes || '',
         updatedAt: updatedAt || new Date().toISOString(),
-      });
+      };
+      if (assignedRider) {
+        payload.assignedRider = sanitizeForFirestore(assignedRider);
+      }
+      await updateDoc(doc(db, 'orders', orderId), payload);
     } catch (err) {
       console.warn('Firestore order status update failed:', err);
     }
@@ -901,6 +1222,45 @@ export const DataStore = {
       },
       (err) => {
         console.warn('Firestore customers listener error:', err);
+      }
+    );
+
+    // 4. Real-time Registered Riders Directory Listener
+    onSnapshot(
+      collection(db, 'riders'),
+      (snapshot) => {
+        const cloudRiders = snapshot.docs
+          .map((d) => ({ ...d.data(), id: d.id }))
+          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        this.saveRidersCache(cloudRiders);
+        const safeList = cloudRiders.map(stripSensitiveUserFields);
+        this.broadcastEvent({ type: 'RIDERS_SYNCED', payload: safeList }, true);
+
+        const activeSession = this.getRiderSession();
+        if (activeSession?.username) {
+          const freshSelf = safeList.find((r) => r.username === activeSession.username);
+          if (freshSelf && freshSelf.verificationStatus !== activeSession.verificationStatus) {
+            this.saveRiderSession(freshSelf);
+          }
+        }
+      },
+      (err) => {
+        console.warn('Firestore riders listener error:', err);
+      }
+    );
+
+    // 5. Real-time Store Pickup Hub Listener
+    onSnapshot(
+      doc(db, 'meta', 'storeConfig'),
+      (snap) => {
+        if (snap.exists()) {
+          const cfg = { ...DEFAULT_STORE_PICKUP, ...snap.data() };
+          localStorage.setItem(STORAGE_KEYS.STORE_PICKUP, JSON.stringify(cfg));
+          this.broadcastEvent({ type: 'STORE_PICKUP_UPDATED', payload: cfg }, true);
+        }
+      },
+      (err) => {
+        console.warn('Firestore storeConfig listener error:', err);
       }
     );
 

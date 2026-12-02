@@ -36,6 +36,9 @@ export default function App() {
   const [products, setProducts] = useState(() => DataStore.getProducts());
   const [orders, setOrders] = useState(() => DataStore.getOrders());
   const [customers, setCustomers] = useState(() => DataStore.getCustomers());
+  const [riders, setRiders] = useState(() => DataStore.getRiders());
+  const [currentRider, setCurrentRider] = useState(() => DataStore.getRiderSession());
+  const [storePickup, setStorePickup] = useState(() => DataStore.getStorePickup());
   const [cart, setCart] = useState(() => DataStore.getCart());
   const [currentUser, setCurrentUser] = useState(() => DataStore.getUser());
   const [currentLocation, setCurrentLocation] = useState(() => DataStore.getLocation());
@@ -101,6 +104,12 @@ export default function App() {
         setCustomers(event.payload);
       } else if (event.type === 'USER_UPDATED') {
         setCurrentUser(event.payload);
+      } else if (event.type === 'RIDERS_SYNCED') {
+        setRiders(event.payload);
+      } else if (event.type === 'RIDER_SESSION_UPDATED') {
+        setCurrentRider(event.payload);
+      } else if (event.type === 'STORE_PICKUP_UPDATED') {
+        setStorePickup(event.payload);
       }
     });
 
@@ -167,10 +176,20 @@ export default function App() {
     setActiveInvoiceOrder(created);
   };
 
-  // Admin order status update
-  const handleUpdateOrderStatus = (orderId, newStatus, riderNotes) => {
-    const updatedList = DataStore.updateOrderStatus(orderId, newStatus, riderNotes);
+  // Admin / Rider order status update
+  const handleUpdateOrderStatus = (orderId, newStatus, riderNotes, assignedRider = null) => {
+    const updatedList = DataStore.updateOrderStatus(orderId, newStatus, riderNotes, assignedRider);
     setOrders(updatedList);
+  };
+
+  const handleUpdateRiderStatus = async (username, verificationStatus) => {
+    const updated = await DataStore.adminUpdateRiderStatus(username, verificationStatus);
+    setRiders(updated);
+  };
+
+  const handleUpdateStorePickup = async (pickupData) => {
+    const saved = await DataStore.saveStorePickup(pickupData);
+    setStorePickup(saved);
   };
 
   // Admin inventory updates
@@ -474,6 +493,10 @@ export default function App() {
             orders={orders}
             products={products}
             customers={customers}
+            riders={riders}
+            storePickup={storePickup}
+            onUpdateStorePickup={handleUpdateStorePickup}
+            onUpdateRiderStatus={handleUpdateRiderStatus}
             onUpdateOrderStatus={handleUpdateOrderStatus}
             onUpdateProductStock={handleUpdateProductStock}
             onSaveProduct={handleSaveProduct}
@@ -489,6 +512,13 @@ export default function App() {
         {activeView === 'delivery' && (
           <DeliveryRiderDashboard
             orders={orders}
+            currentRider={currentRider}
+            storePickup={storePickup}
+            onRiderAuthSuccess={(rider) => setCurrentRider(rider)}
+            onRiderLogout={() => {
+              DataStore.logoutRider();
+              setCurrentRider(null);
+            }}
             onUpdateOrderStatus={handleUpdateOrderStatus}
             onBackToStore={() => setActiveView('store')}
           />
