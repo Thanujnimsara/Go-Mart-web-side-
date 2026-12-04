@@ -25,6 +25,9 @@ const STORAGE_KEYS = {
   RIDER_SESSION: 'gomart_rider_session_v1',
   STORE_PICKUP: 'gomart_store_pickup_v1',
   PARTNER_SHOPS: 'gomart_partner_shops_v1',
+  TECHNICIANS: 'gomart_technicians_v1',
+  TECH_SESSION: 'gomart_tech_session_v1',
+  SERVICE_BOOKINGS: 'gomart_service_bookings_v1',
   LOCATION: 'gomart_location_v1',
 };
 
@@ -1088,6 +1091,272 @@ export const DataStore = {
     return cleanList;
   },
 
+  // --- HOME & OFFICE SERVICE TECHNICIANS & BOOKINGS ---
+  getTechnicians() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.TECHNICIANS);
+      if (raw) return JSON.parse(raw);
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  },
+
+  saveTechniciansCache(list) {
+    localStorage.setItem(STORAGE_KEYS.TECHNICIANS, JSON.stringify(list));
+  },
+
+  getTechnicianSession() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.TECH_SESSION);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.id) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  },
+
+  saveTechnicianSession(tech) {
+    if (!tech) {
+      localStorage.removeItem(STORAGE_KEYS.TECH_SESSION);
+      this.broadcastEvent({ type: 'TECH_SESSION_UPDATED', payload: null });
+      return null;
+    }
+    const safeTech = stripSensitiveUserFields(tech);
+    localStorage.setItem(STORAGE_KEYS.TECH_SESSION, JSON.stringify(safeTech));
+    this.broadcastEvent({ type: 'TECH_SESSION_UPDATED', payload: safeTech });
+    return safeTech;
+  },
+
+  logoutTechnician() {
+    this.saveTechnicianSession(null);
+  },
+
+  async saveOrRegisterTechnician(form, { createdByAdmin = false } = {}) {
+    if (!form.fullName?.trim() || !form.phone?.trim() || !form.serviceCategory) {
+      throw new Error('Full Name, Phone Number, and Service Trade Category are required.');
+    }
+    if (!form.photo && !form.id) {
+      throw new Error('Technician Photo is required so customers can recognize the technician.');
+    }
+
+    const cleanUsername = String(
+      form.username || form.phone.replace(/[^0-9a-zA-Z]/g, '') || `tech${Date.now()}`
+    )
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '');
+
+    if (!form.id && !createdByAdmin && (!form.password || form.password.length < 4)) {
+      throw new Error('Password must be at least 4 characters for Services Panel login.');
+    }
+
+    const existingList = this.getTechnicians();
+    const existingItem = form.id ? existingList.find((t) => t.id === form.id) : null;
+    const techId = form.id || `tech-${cleanUsername}-${Math.floor(100 + Math.random() * 900)}`;
+
+    const rawPassword = form.password?.trim() || (createdByAdmin && !existingItem ? '1234' : '');
+    const passwordHash = rawPassword
+      ? await hashPassword(rawPassword)
+      : existingItem?.passwordHash || (await hashPassword('1234'));
+
+    const now = new Date().toISOString();
+    const record = {
+      id: techId,
+      techCode: existingItem?.techCode || form.techCode || `SV-${Math.floor(1000 + Math.random() * 9000)}`,
+      username: cleanUsername,
+      fullName: form.fullName.trim(),
+      phone: form.phone.trim(),
+      whatsappPhone: (form.whatsappPhone || form.phone).trim(),
+      serviceCategory: form.serviceCategory,
+      nicNumber: (form.nicNumber || '').trim().toUpperCase(),
+      city: (form.city || '').trim(),
+      operatingArea: (form.operatingArea || form.city || 'Colombo').trim(),
+      address: (form.address || '').trim(),
+      experienceYears: Number(form.experienceYears) || 1,
+      visitCharge: Number(form.visitCharge) || 1000,
+      specialties: Array.isArray(form.specialties) ? form.specialties : [],
+      toolsNote: (form.toolsNote || '').trim(),
+      bio: (form.bio || '').trim(),
+      photo: form.photo || existingItem?.photo || '',
+      verificationStatus: createdByAdmin
+        ? form.verificationStatus || 'Approved'
+        : existingItem?.verificationStatus || 'Approved',
+      isAvailable: form.isAvailable !== undefined ? Boolean(form.isAvailable) : true,
+      rating: existingItem?.rating || 5.0,
+      completedJobs: existingItem?.completedJobs || 0,
+      passwordHash,
+      createdAt: existingItem?.createdAt || now,
+      updatedAt: now,
+    };
+
+    const db = getFirestoreDb();
+    if (db) {
+      await setDoc(doc(db, 'technicians', techId), sanitizeForFirestore(record), { merge: true });
+    }
+
+    const updated = existingItem
+      ? existingList.map((t) => (t.id === techId ? record : t))
+      : [record, ...existingList];
+    this.saveTechniciansCache(updated);
+    this.broadcastEvent({ type: 'TECHNICIANS_SYNCED', payload: updated.map(stripSensitiveUserFields) }, true);
+
+    if (!createdByAdmin) {
+      this.saveTechnicianSession(record);
+    }
+    return stripSensitiveUserFields(record);
+  },
+
+  async loginTechnician(identifier, password) {
+    const cleanId = String(identifier || '').trim().toLowerCase();
+    if (!cleanId || !password) {
+      throw new Error('Please enter your Username / Mobile Phone and Password.');
+    }
+
+    const inputHash = await hashPassword(password);
+    let matched = null;
+
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        const snap = await getDocs(collection(db, 'technicians'));
+        snap.forEach((d) => {
+          const t = d.data();
+          if (
+            t.username === cleanId ||
+            (t.phone && t.phone.replace(/\s+/g, '').toLowerCase() === cleanId.replace(/\s+/g, '')) ||
+            (t.nicNumber && t.nicNumber.toLowerCase() === cleanId)
+          ) {
+            matched = { ...t, id: d.id };
+          }
+        });
+      } catch (err) {
+        console.warn('Firestore technician login lookup fallback:', err);
+      }
+    }
+
+    if (!matched) {
+      matched = this.getTechnicians().find(
+        (t) =>
+          t.username === cleanId ||
+          (t.phone && t.phone.replace(/\s+/g, '').toLowerCase() === cleanId.replace(/\s+/g, '')) ||
+          (t.nicNumber && t.nicNumber.toLowerCase() === cleanId)
+      );
+    }
+
+    if (!matched) {
+      throw new Error('Technician account not found. Please check your details or register first.');
+    }
+
+    if (matched.passwordHash && matched.passwordHash !== inputHash) {
+      throw new Error('Incorrect password. Please try again.');
+    }
+
+    return this.saveTechnicianSession(matched);
+  },
+
+  async updateTechnicianFields(techId, updates) {
+    if (!techId) return this.getTechnicians();
+    const now = new Date().toISOString();
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        await updateDoc(doc(db, 'technicians', techId), sanitizeForFirestore({ ...updates, updatedAt: now }));
+      } catch (err) {
+        console.warn('Firestore technician update failed:', err);
+      }
+    }
+
+    const updated = this.getTechnicians().map((t) =>
+      t.id === techId ? { ...t, ...updates, updatedAt: now } : t
+    );
+    this.saveTechniciansCache(updated);
+    this.broadcastEvent({ type: 'TECHNICIANS_SYNCED', payload: updated.map(stripSensitiveUserFields) }, true);
+
+    const active = this.getTechnicianSession();
+    if (active?.id === techId) {
+      this.saveTechnicianSession({ ...active, ...updates, updatedAt: now });
+    }
+    return updated;
+  },
+
+  async deleteTechnician(techId) {
+    if (!techId) return this.getTechnicians();
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        await deleteDoc(doc(db, 'technicians', techId));
+      } catch (err) {
+        console.warn('Firestore technician delete failed:', err);
+      }
+    }
+    const updated = this.getTechnicians().filter((t) => t.id !== techId);
+    this.saveTechniciansCache(updated);
+    this.broadcastEvent({ type: 'TECHNICIANS_SYNCED', payload: updated.map(stripSensitiveUserFields) }, true);
+    return updated;
+  },
+
+  getServiceBookings() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.SERVICE_BOOKINGS);
+      if (raw) return JSON.parse(raw);
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  },
+
+  saveServiceBookingsCache(list) {
+    localStorage.setItem(STORAGE_KEYS.SERVICE_BOOKINGS, JSON.stringify(list));
+  },
+
+  async createServiceBooking(payload) {
+    const now = new Date().toISOString();
+    const booking = {
+      ...payload,
+      id: `SRV-${Math.floor(1000 + Math.random() * 9000)}`,
+      status: 'Pending Admin Approval', // Requires Admin access before technician heads to site
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const db = getFirestoreDb();
+    if (db) {
+      await setDoc(doc(db, 'serviceBookings', booking.id), sanitizeForFirestore(booking));
+    }
+
+    const updated = [booking, ...this.getServiceBookings()];
+    this.saveServiceBookingsCache(updated);
+    this.broadcastEvent({ type: 'NEW_SERVICE_BOOKING', payload: booking }, true);
+    sound.playSuccessChime();
+    return booking;
+  },
+
+  async updateServiceBooking(bookingId, updates) {
+    if (!bookingId) return this.getServiceBookings();
+    const now = new Date().toISOString();
+    const cleanUpdates = { ...updates, updatedAt: now };
+
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        await updateDoc(doc(db, 'serviceBookings', bookingId), sanitizeForFirestore(cleanUpdates));
+      } catch (err) {
+        console.warn('Firestore service booking update failed:', err);
+      }
+    }
+
+    const updated = this.getServiceBookings().map((b) =>
+      b.id === bookingId ? { ...b, ...cleanUpdates } : b
+    );
+    this.saveServiceBookingsCache(updated);
+    this.broadcastEvent({ type: 'SERVICE_BOOKINGS_SYNCED', payload: updated }, true);
+    return updated;
+  },
+
   applyCustomerDetailsToLocation(customer) {
     if (!customer) return;
     const currentLoc = this.getLocation();
@@ -1382,6 +1651,44 @@ export const DataStore = {
       },
       (err) => {
         console.warn('Firestore partnerShops listener error:', err);
+      }
+    );
+
+    // 7. Real-time Service Technicians Listener
+    onSnapshot(
+      collection(db, 'technicians'),
+      (snapshot) => {
+        const list = snapshot.docs
+          .map((d) => ({ ...d.data(), id: d.id }))
+          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        this.saveTechniciansCache(list);
+        const safeList = list.map(stripSensitiveUserFields);
+        this.broadcastEvent({ type: 'TECHNICIANS_SYNCED', payload: safeList }, true);
+
+        const activeTech = this.getTechnicianSession();
+        if (activeTech?.id) {
+          const fresh = safeList.find((t) => t.id === activeTech.id);
+          if (fresh && (fresh.verificationStatus !== activeTech.verificationStatus || fresh.isAvailable !== activeTech.isAvailable)) {
+            this.saveTechnicianSession(fresh);
+          }
+        }
+      },
+      (err) => {
+        console.warn('Firestore technicians listener error:', err);
+      }
+    );
+
+    // 8. Real-time Service Bookings Listener
+    const bookingsQuery = query(collection(db, 'serviceBookings'), orderBy('createdAt', 'desc'));
+    onSnapshot(
+      bookingsQuery,
+      (snapshot) => {
+        const list = snapshot.docs.map((d) => ({ ...d.data(), id: d.id }));
+        this.saveServiceBookingsCache(list);
+        this.broadcastEvent({ type: 'SERVICE_BOOKINGS_SYNCED', payload: list }, true);
+      },
+      (err) => {
+        console.warn('Firestore serviceBookings listener error:', err);
       }
     );
 

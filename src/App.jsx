@@ -11,6 +11,8 @@ import DeliveryRiderDashboard from './components/DeliveryRiderDashboard';
 import PWAInstallBanner from './components/PWAInstallBanner';
 import CustomerAuthModal from './components/CustomerAuthModal';
 import AgeVerificationModal from './components/AgeVerificationModal';
+import CustomerServicesView from './components/CustomerServicesView';
+import ServicesPortal from './components/ServicesPortal';
 import { DataStore } from './services/dataStore';
 import { sound } from './services/sound';
 import { 
@@ -29,7 +31,7 @@ import {
 } from 'lucide-react';
 
 export default function App() {
-  // Navigation view: 'store' | 'admin' | 'delivery'
+  // Navigation view: 'store' | 'admin' | 'delivery' | 'services'
   const [activeView, setActiveView] = useState('store');
 
   // Core Data State
@@ -38,6 +40,11 @@ export default function App() {
   const [customers, setCustomers] = useState(() => DataStore.getCustomers());
   const [riders, setRiders] = useState(() => DataStore.getRiders());
   const [currentRider, setCurrentRider] = useState(() => DataStore.getRiderSession());
+  const [technicians, setTechnicians] = useState(() => DataStore.getTechnicians());
+  const [currentTech, setCurrentTech] = useState(() => DataStore.getTechnicianSession());
+  const [serviceBookings, setServiceBookings] = useState(() => DataStore.getServiceBookings());
+  const [servicesPortalMode, setServicesPortalMode] = useState('login');
+  const [servicesPortalTrade, setServicesPortalTrade] = useState('electrician');
   const [storePickup, setStorePickup] = useState(() => DataStore.getStorePickup());
   const [partnerShops, setPartnerShops] = useState(() => DataStore.getPartnerShops());
   const [cart, setCart] = useState(() => DataStore.getCart());
@@ -113,6 +120,16 @@ export default function App() {
         setStorePickup(event.payload);
       } else if (event.type === 'PARTNER_SHOPS_UPDATED') {
         setPartnerShops(event.payload);
+      } else if (event.type === 'TECHNICIANS_SYNCED') {
+        setTechnicians(event.payload);
+      } else if (event.type === 'TECH_SESSION_UPDATED') {
+        setCurrentTech(event.payload);
+      } else if (event.type === 'SERVICE_BOOKINGS_SYNCED') {
+        setServiceBookings(event.payload);
+      } else if (event.type === 'NEW_SERVICE_BOOKING') {
+        setServiceBookings((prev) =>
+          prev.some((b) => b.id === event.payload.id) ? prev : [event.payload, ...prev]
+        );
       }
     });
 
@@ -356,9 +373,39 @@ export default function App() {
               activeCategory={activeCategory}
               onSelectCategory={handleSelectCategory}
               productCounts={productCounts}
+              serviceTechCount={
+                technicians.filter(
+                  (t) =>
+                    t.verificationStatus !== 'Suspended' &&
+                    t.verificationStatus !== 'Pending Review'
+                ).length
+              }
               ageVerified18={ageVerified18}
             />
 
+            {activeCategory === 'services' ? (
+              <div className="max-w-7xl mx-auto px-4 py-6">
+                <CustomerServicesView
+                  technicians={technicians}
+                  serviceBookings={serviceBookings}
+                  currentUser={currentUser}
+                  currentLocation={currentLocation}
+                  searchQuery={searchQuery}
+                  onOpenAuthModal={(msg) => {
+                    setAuthPromptReason(msg || '');
+                    setIsAuthModalOpen(true);
+                  }}
+                  onOpenLocationModal={() => setIsLocationModalOpen(true)}
+                  onOpenServicesPortal={(mode = 'login', tradeId = 'electrician') => {
+                    setServicesPortalMode(mode);
+                    setServicesPortalTrade(tradeId);
+                    setActiveView('services');
+                  }}
+                  onBackToGroceries={() => setActiveCategory('all')}
+                />
+              </div>
+            ) : (
+              <>
             {/* Age Restriction Notice Banner (if user selected NO on 18+ prompt) */}
             {ageDeniedNotice && (
               <div className="max-w-7xl mx-auto px-4 pt-4">
@@ -509,6 +556,8 @@ export default function App() {
                 </button>
               </div>
             )}
+              </>
+            )}
           </div>
         )}
 
@@ -519,6 +568,8 @@ export default function App() {
             products={products}
             customers={customers}
             riders={riders}
+            technicians={technicians}
+            serviceBookings={serviceBookings}
             storePickup={storePickup}
             partnerShops={partnerShops}
             onUpdateStorePickup={handleUpdateStorePickup}
@@ -549,6 +600,25 @@ export default function App() {
             }}
             onUpdateOrderStatus={handleUpdateOrderStatus}
             onBackToStore={() => setActiveView('store')}
+          />
+        )}
+
+        {/* VIEW 4: SERVICES PANEL FOR TECHNICIANS */}
+        {activeView === 'services' && (
+          <ServicesPortal
+            currentTech={currentTech}
+            serviceBookings={serviceBookings}
+            initialMode={servicesPortalMode}
+            initialTradeId={servicesPortalTrade}
+            onAuthSuccess={(tech) => setCurrentTech(tech)}
+            onLogout={() => {
+              DataStore.logoutTechnician();
+              setCurrentTech(null);
+            }}
+            onBackToStore={() => {
+              setActiveView('store');
+              setActiveCategory('services');
+            }}
           />
         )}
       </main>
@@ -701,6 +771,12 @@ export default function App() {
               className="hover:text-[#36A84C] cursor-pointer"
             >
               Rider Dispatch
+            </button>
+            <button
+              onClick={() => setActiveView('services')}
+              className="hover:text-[#0284C7] cursor-pointer"
+            >
+              Services Panel
             </button>
             <button
               onClick={() => setIsLocationModalOpen(true)}

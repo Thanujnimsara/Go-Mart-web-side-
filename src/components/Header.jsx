@@ -10,7 +10,8 @@ import {
   ChevronDown,
   Sparkles,
   PhoneCall,
-  CheckCircle2
+  CheckCircle2,
+  Wrench
 } from 'lucide-react';
 import { sound } from '../services/sound';
 
@@ -84,6 +85,12 @@ export default function Header({
                   <span className="font-bold text-[#36A84C]">Rider App</span>
                 </>
               )}
+              {activeView === 'services' && (
+                <>
+                  <Wrench className="w-3.5 h-3.5 text-[#0284C7]" />
+                  <span className="font-bold text-[#0284C7]">Services Panel</span>
+                </>
+              )}
               <ChevronDown className="w-3 h-3 text-slate-400" />
             </button>
 
@@ -133,6 +140,19 @@ export default function Header({
                     <span>Delivery Rider App</span>
                   </div>
                   {activeView === 'delivery' && <CheckCircle2 className="w-3.5 h-3.5 text-[#36A84C]" />}
+                </button>
+
+                <button
+                  onClick={() => onViewChange('services')}
+                  className={`w-full px-3 py-2 text-left flex items-center justify-between text-xs hover:bg-slate-50 transition ${
+                    activeView === 'services' ? 'font-bold text-[#0284C7] bg-sky-50/50' : 'text-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <Wrench className="w-4 h-4 text-[#0284C7]" />
+                    <span>Services Panel (කාර්මික)</span>
+                  </div>
+                  {activeView === 'services' && <CheckCircle2 className="w-3.5 h-3.5 text-[#0284C7]" />}
                 </button>
               </div>
             )}

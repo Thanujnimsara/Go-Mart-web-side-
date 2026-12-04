@@ -35,12 +35,14 @@ import {
   Store,
   Landmark,
   CreditCard,
-  BellRing
+  BellRing,
+  Wrench
 } from 'lucide-react';
 import { sound } from '../services/sound';
 import { DataStore, DEFAULT_STORE_PICKUP, DEFAULT_PARTNER_SHOPS } from '../services/dataStore';
 import InteractiveMap from './InteractiveMap';
 import DigitalInvoice from './DigitalInvoice';
+import AdminServicesTab from './AdminServicesTab';
 
 // Sri Lankan grocery preset photos for instant 1-tap selection
 const PRESET_GROCERY_PHOTOS = [
@@ -197,6 +199,8 @@ export default function AdminDashboard({
   products = [],
   customers = [],
   riders = [],
+  technicians = [],
+  serviceBookings = [],
   storePickup = DEFAULT_STORE_PICKUP,
   partnerShops = DEFAULT_PARTNER_SHOPS,
   onUpdateStorePickup,
@@ -220,6 +224,7 @@ export default function AdminDashboard({
   const [statusFilter, setStatusFilter] = useState('all');
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [adminRingMutedForIds, setAdminRingMutedForIds] = useState([]);
+  const [adminServiceMutedForIds, setAdminServiceMutedForIds] = useState([]);
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState(null);
   const [editingPickup, setEditingPickup] = useState(false);
   const [pickupForm, setPickupForm] = useState(() => storePickup || DEFAULT_STORE_PICKUP);
@@ -251,10 +256,13 @@ export default function AdminDashboard({
   const unackedPendingOrder = orders.find(
     (o) => o.orderStatus === 'Pending' && !adminRingMutedForIds.includes(o.id)
   );
+  const unackedServiceBooking = serviceBookings.find(
+    (b) => b.status === 'Pending Admin Approval' && !adminServiceMutedForIds.includes(b.id)
+  );
 
-  // Uber-style repeating order ping on Admin dashboard whenever a new Pending order arrives
+  // Uber-style repeating ping on Admin dashboard whenever a Pending grocery order OR Pending service booking arrives
   useEffect(() => {
-    if (isAuthenticated && unackedPendingOrder && soundEnabled) {
+    if (isAuthenticated && (unackedPendingOrder || unackedServiceBooking) && soundEnabled) {
       sound.startUberOrderRing(2800);
     } else {
       sound.stopUberOrderRing();
@@ -262,7 +270,7 @@ export default function AdminDashboard({
     return () => {
       sound.stopUberOrderRing();
     };
-  }, [isAuthenticated, unackedPendingOrder?.id, soundEnabled]);
+  }, [isAuthenticated, unackedPendingOrder?.id, unackedServiceBooking?.id, soundEnabled]);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -566,6 +574,73 @@ export default function AdminDashboard({
             </div>
           </div>
         )}
+
+        {/* LIVE POPUP ALERT BANNER FOR NEW CUSTOMER SERVICE BOOKINGS */}
+        {unackedServiceBooking && (
+          <div className="bg-[#0F172A] text-white rounded-3xl p-4 sm:p-5 border-2 border-[#0284C7] shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-[#0284C7] flex items-center justify-center shrink-0 animate-bounce">
+                <Wrench className="w-6 h-6 text-white" />
+              </div>
+              <div className="text-xs space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[10px] font-black uppercase tracking-wider bg-[#F69B19] text-white px-2 py-0.5 rounded-full">
+                    New Service Technician Requested!
+                  </span>
+                  <span className="font-black text-sm text-white">{unackedServiceBooking.id}</span>
+                  <span className="font-bold text-sky-300">{unackedServiceBooking.serviceLabel}</span>
+                </div>
+                <p className="text-slate-200 font-semibold">
+                  👷 <strong>Selected Tech:</strong> {unackedServiceBooking.technicianName} ({unackedServiceBooking.technicianPhone})
+                </p>
+                <p className="text-slate-300">
+                  🏠 <strong>Customer:</strong> {unackedServiceBooking.customer?.name} ({unackedServiceBooking.customer?.phone}) — "{unackedServiceBooking.issueDescription}"
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  sound.stopUberOrderRing();
+                  setAdminServiceMutedForIds((prev) => [...prev, unackedServiceBooking.id]);
+                  sound.playClick();
+                }}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs cursor-pointer"
+              >
+                Silence
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  sound.stopUberOrderRing();
+                  sound.playSuccessChime();
+                  setAdminServiceMutedForIds((prev) => [...prev, unackedServiceBooking.id]);
+                  await DataStore.updateServiceBooking(unackedServiceBooking.id, {
+                    status: 'Approved & Sent to Technician',
+                    adminApprovedAt: new Date().toISOString(),
+                  });
+                  setActiveTab('services');
+                  showToast(`✓ Access granted to ${unackedServiceBooking.technicianName}!`);
+                }}
+                className="px-4 py-2 rounded-xl bg-[#36A84C] hover:bg-[#2d8d3f] text-white font-black text-xs shadow-md cursor-pointer"
+              >
+                Approve & Send to Tech ✓
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminServiceMutedForIds((prev) => [...prev, unackedServiceBooking.id]);
+                  setActiveTab('services');
+                }}
+                className="px-3 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369a1] text-white font-bold text-xs cursor-pointer"
+              >
+                View Services →
+              </button>
+            </div>
+          </div>
+        )}
         
         {/* KPI Analytics Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4">
@@ -645,6 +720,17 @@ export default function AdminDashboard({
             >
               <Bike className="w-4 h-4" />
               <span>Riders ({riders.length})</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('services')}
+              className={`px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap flex items-center gap-1.5 transition cursor-pointer ${
+                activeTab === 'services'
+                  ? 'bg-[#0284C7] text-white shadow-md'
+                  : 'bg-white text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <Wrench className="w-4 h-4" />
+              <span>Services & Technicians ({serviceBookings.length})</span>
             </button>
           </div>
         </div>
@@ -1555,6 +1641,15 @@ export default function AdminDashboard({
               </div>
             )}
           </div>
+        )}
+
+        {/* TAB 5: HOME & OFFICE SERVICES + TECHNICIANS MANAGEMENT */}
+        {activeTab === 'services' && (
+          <AdminServicesTab
+            technicians={technicians}
+            serviceBookings={serviceBookings}
+            onToast={showToast}
+          />
         )}
 
       </div>
