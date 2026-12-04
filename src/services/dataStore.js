@@ -1296,6 +1296,10 @@ export const DataStore = {
     const updated = this.getTechnicians().filter((t) => t.id !== techId);
     this.saveTechniciansCache(updated);
     this.broadcastEvent({ type: 'TECHNICIANS_SYNCED', payload: updated.map(stripSensitiveUserFields) }, true);
+    const active = this.getTechnicianSession();
+    if (active?.id === techId) {
+      this.logoutTechnician();
+    }
     return updated;
   },
 
@@ -1668,7 +1672,9 @@ export const DataStore = {
         const activeTech = this.getTechnicianSession();
         if (activeTech?.id) {
           const fresh = safeList.find((t) => t.id === activeTech.id);
-          if (fresh && (fresh.verificationStatus !== activeTech.verificationStatus || fresh.isAvailable !== activeTech.isAvailable)) {
+          if (!fresh) {
+            this.logoutTechnician();
+          } else if (fresh.verificationStatus !== activeTech.verificationStatus || fresh.isAvailable !== activeTech.isAvailable) {
             this.saveTechnicianSession(fresh);
           }
         }
