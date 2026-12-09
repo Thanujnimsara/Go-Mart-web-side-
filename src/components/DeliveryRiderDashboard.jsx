@@ -23,6 +23,8 @@ import {
   ShoppingBag,
   X,
   Clock,
+  Compass,
+  Home,
 } from 'lucide-react';
 import { sound } from '../services/sound';
 import { DataStore, DEFAULT_STORE_PICKUP } from '../services/dataStore';
@@ -487,9 +489,9 @@ export default function DeliveryRiderDashboard({
                     <div className="pt-1">
                       <span className="w-3.5 h-3.5 rounded-full bg-[#F69B19] ring-4 ring-[#F69B19]/30 block" />
                     </div>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <span className="text-[10px] font-black text-[#F69B19] uppercase tracking-wider">
-                        2. DROP-OFF CUSTOMER (භාරදෙන ස්ථානය)
+                        2. DROP-OFF CUSTOMER ({incomingPingOrder.location?.deliveryLabel || 'භාරදෙන ස්ථානය'})
                       </span>
                       <p className="font-black text-white text-sm truncate">
                         {incomingPingOrder.customer?.name} ({incomingPingOrder.location?.city || 'Colombo'})
@@ -497,6 +499,11 @@ export default function DeliveryRiderDashboard({
                       <p className="text-xs text-slate-300 line-clamp-2">
                         {incomingPingOrder.location?.formattedAddress}
                       </p>
+                      {incomingPingOrder.customerLiveLocation?.lat && (
+                        <p className="text-[11px] text-sky-300 font-semibold line-clamp-2 pt-0.5">
+                          📱 Customer Live GPS: {incomingPingOrder.customerLiveLocation.formattedAddress}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -861,7 +868,7 @@ export default function DeliveryRiderDashboard({
                         <div className="bg-white p-3 rounded-xl border border-amber-200 flex items-start justify-between gap-2">
                           <div className="min-w-0 space-y-0.5">
                             <span className="inline-flex items-center gap-1 text-[10px] font-black text-[#d97706] uppercase">
-                              <MapPin className="w-3 h-3" /> 2. Customer Drop
+                              <Home className="w-3 h-3" /> 2. Drop To ({order.location?.deliveryLabel || 'Delivery Pin'})
                             </span>
                             <p className="font-black text-slate-900 truncate">{order.customer.name}</p>
                             <p className="text-[11px] text-slate-500 line-clamp-2">
@@ -882,9 +889,9 @@ export default function DeliveryRiderDashboard({
                       </div>
                     </div>
 
-                    {/* Customer Contact & Doorstep Instructions */}
+                    {/* Customer Contact, Current Live Location & Doorstep Instructions */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                           Customer & One-Touch Call
                         </span>
@@ -892,7 +899,7 @@ export default function DeliveryRiderDashboard({
                           <User className="w-4 h-4 text-[#36A84C]" />
                           <span>{order.customer.name}</span>
                         </div>
-                        <div className="pt-1 flex flex-wrap gap-2">
+                        <div className="pt-0.5 flex flex-wrap gap-2">
                           <a
                             href={`tel:${order.customer.phone}`}
                             onClick={() => sound.playClick()}
@@ -911,6 +918,28 @@ export default function DeliveryRiderDashboard({
                             </a>
                           )}
                         </div>
+                        {order.customerLiveLocation?.lat && (
+                          <div className="mt-1 bg-sky-50 border border-sky-200 rounded-xl p-2 space-y-0.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-black text-sky-900 uppercase flex items-center gap-1">
+                                <Compass className="w-3 h-3 text-sky-600" />
+                                Customer Current GPS
+                              </span>
+                              <a
+                                href={`https://www.google.com/maps?q=${order.customerLiveLocation.lat},${order.customerLiveLocation.lng}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-700 hover:underline"
+                              >
+                                <span>Map</span>
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            </div>
+                            <p className="text-[11px] font-semibold text-sky-950 line-clamp-2">
+                              {order.customerLiveLocation.formattedAddress}
+                            </p>
+                          </div>
+                        )}
                       </div>
 
                       <div className="space-y-1">

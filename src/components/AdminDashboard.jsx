@@ -36,7 +36,9 @@ import {
   Landmark,
   CreditCard,
   BellRing,
-  Wrench
+  Wrench,
+  Compass,
+  Home
 } from 'lucide-react';
 import { sound } from '../services/sound';
 import { DataStore, DEFAULT_STORE_PICKUP, DEFAULT_PARTNER_SHOPS } from '../services/dataStore';
@@ -541,8 +543,13 @@ export default function AdminDashboard({
                   🏪 <strong>Pickup Shop:</strong> {unackedPendingOrder.pickupLocation?.name || storePickup?.name || DEFAULT_STORE_PICKUP.name}
                 </p>
                 <p className="text-slate-300">
-                  📍 <strong>Customer:</strong> {unackedPendingOrder.customer?.name} ({unackedPendingOrder.customer?.phone}) — {unackedPendingOrder.location?.formattedAddress}
+                  🏠 <strong>Deliver To ({unackedPendingOrder.location?.deliveryLabel || 'Drop'}):</strong> {unackedPendingOrder.customer?.name} ({unackedPendingOrder.customer?.phone}) — {unackedPendingOrder.location?.formattedAddress}
                 </p>
+                {unackedPendingOrder.customerLiveLocation?.lat && (
+                  <p className="text-sky-300 font-semibold">
+                    📍 <strong>Customer Now At (Live GPS):</strong> {unackedPendingOrder.customerLiveLocation.formattedAddress} ({unackedPendingOrder.customerLiveLocation.lat.toFixed(4)}, {unackedPendingOrder.customerLiveLocation.lng.toFixed(4)})
+                  </p>
+                )}
               </div>
             </div>
 
@@ -1270,15 +1277,57 @@ export default function AdminDashboard({
                             <div className="text-[11px] text-slate-500">{order.customer.email}</div>
                           )}
 
-                          <div className="pt-1 space-y-0.5">
-                            <div className="font-semibold text-slate-800">
-                              {order.location.houseNo ? `${order.location.houseNo}, ` : ''}
-                              {order.location.streetAddress ? `${order.location.streetAddress}, ` : ''}
-                              {order.location.formattedAddress}
+                          <div className="pt-1.5 space-y-2">
+                            {/* Delivery Destination Box */}
+                            <div className="bg-emerald-50/70 border border-emerald-200 p-2.5 rounded-xl space-y-0.5">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 flex items-center gap-1">
+                                  <Home className="w-3 h-3" />
+                                  Deliver To ({order.location?.deliveryLabel || 'Drop Destination'})
+                                </span>
+                                {order.hasDifferentDeliveryAddress && (
+                                  <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                                    Custom Address
+                                  </span>
+                                )}
+                              </div>
+                              <div className="font-semibold text-slate-800">
+                                {order.location.houseNo ? `${order.location.houseNo}, ` : ''}
+                                {order.location.streetAddress ? `${order.location.streetAddress}, ` : ''}
+                                {order.location.formattedAddress}
+                              </div>
+                              <div className="text-[11px] text-slate-500 font-mono">
+                                Drop GPS: {order.location.lat.toFixed(5)}, {order.location.lng.toFixed(5)}
+                              </div>
                             </div>
-                            <div className="text-[11px] text-slate-500 font-mono">
-                              GPS: {order.location.lat.toFixed(5)}, {order.location.lng.toFixed(5)}
-                            </div>
+
+                            {/* Customer's Current Ordering Location (Live GPS) */}
+                            {order.customerLiveLocation?.lat && (
+                              <div className="bg-sky-50 border border-sky-200 p-2.5 rounded-xl space-y-0.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[10px] font-black uppercase tracking-wider text-sky-900 flex items-center gap-1">
+                                    <Compass className="w-3 h-3 text-sky-600" />
+                                    Customer Currently At (Live GPS)
+                                  </span>
+                                  <a
+                                    href={`https://www.google.com/maps?q=${order.customerLiveLocation.lat},${order.customerLiveLocation.lng}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-700 hover:underline"
+                                  >
+                                    <span>View Map</span>
+                                    <ExternalLink className="w-2.5 h-2.5" />
+                                  </a>
+                                </div>
+                                <div className="font-semibold text-sky-950 text-[11px]">
+                                  {order.customerLiveLocation.formattedAddress}
+                                </div>
+                                <div className="text-[10px] text-sky-700 font-mono">
+                                  GPS: {order.customerLiveLocation.lat.toFixed(5)}, {order.customerLiveLocation.lng.toFixed(5)}
+                                </div>
+                              </div>
+                            )}
+
                             {order.location.landmark && (
                               <div className="text-slate-600">
                                 <strong>Landmark:</strong> {order.location.landmark}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   X, 
   MapPin, 
@@ -13,11 +13,21 @@ import {
   ShieldCheck, 
   Truck,
   ArrowRight,
-  FileText
+  FileText,
+  Navigation,
+  Compass,
+  Home,
+  Search
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { sound } from '../services/sound';
 import InteractiveMap from './InteractiveMap';
+import {
+  getLiveBrowserLocation,
+  reverseGeocode,
+  searchSriLankaPlaces,
+  DEFAULT_SRI_LANKA_COORDS,
+} from '../services/geocode';
 
 export default function CheckoutModal({
   isOpen,
@@ -42,6 +52,52 @@ export default function CheckoutModal({
     deliveryNotes: currentUser?.deliveryNotes || currentLocation?.deliveryNotes || '',
   });
 
+  const [deliveryMode, setDeliveryMode] = useState('current'); // 'current' | 'custom'
+  const [liveCustomerLoc, setLiveCustomerLoc] = useState(null);
+  const [liveGpsStatus, setLiveGpsStatus] = useState('idle'); // 'idle' | 'detecting' | 'ready' | 'error'
+
+  const [customAddressLabel, setCustomAddressLabel] = useState('Home');
+  const [customCoords, setCustomCoords] = useState(
+    currentLocation?.coords || { lat: DEFAULT_SRI_LANKA_COORDS.lat, lng: DEFAULT_SRI_LANKA_COORDS.lng }
+  );
+  const [customPinMoved, setCustomPinMoved] = useState(false);
+  const [customFormattedAddress, setCustomFormattedAddress] = useState('');
+  const [customCity, setCustomCity] = useState('');
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [placeResults, setPlaceResults] = useState([]);
+  const [searchingPlace, setSearchingPlace] = useState(false);
+
+  const detectFreshCustomerGPS = useCallback(async () => {
+    setLiveGpsStatus('detecting');
+    try {
+      const pos = await getLiveBrowserLocation();
+      const geo = await reverseGeocode(pos.lat, pos.lng);
+      setLiveCustomerLoc({
+        lat: pos.lat,
+        lng: pos.lng,
+        formattedAddress: geo.formattedAddress,
+        city: geo.city || 'Colombo',
+        detectedAt: new Date().toISOString(),
+        source: 'device-gps',
+      });
+      setLiveGpsStatus('ready');
+    } catch {
+      if (currentLocation?.coords) {
+        setLiveCustomerLoc({
+          lat: currentLocation.coords.lat,
+          lng: currentLocation.coords.lng,
+          formattedAddress: currentLocation.formattedAddress || 'Pinned Customer Location',
+          city: currentLocation.city || 'Colombo',
+          detectedAt: new Date().toISOString(),
+          source: 'initial-pin',
+        });
+        setLiveGpsStatus('ready');
+      } else {
+        setLiveGpsStatus('error');
+      }
+    }
+  }, [currentLocation]);
+
   useEffect(() => {
     if (isOpen) {
       setCustomerInfo({
@@ -56,8 +112,22 @@ export default function CheckoutModal({
         landmark: currentLocation?.landmark || currentUser?.landmark || '',
         deliveryNotes: currentLocation?.deliveryNotes || currentUser?.deliveryNotes || '',
       });
+      if (currentLocation?.coords) {
+        setCustomCoords(currentLocation.coords);
+        setLiveCustomerLoc((prev) =>
+          prev || {
+            lat: currentLocation.coords.lat,
+            lng: currentLocation.coords.lng,
+            formattedAddress: currentLocation.formattedAddress || 'Pinned Location',
+            city: currentLocation.city || 'Colombo',
+            detectedAt: new Date().toISOString(),
+            source: 'initial-pin',
+          }
+        );
+      }
+      detectFreshCustomerGPS();
     }
-  }, [isOpen, currentUser, currentLocation]);
+  }, [isOpen, currentUser, currentLocation, detectFreshCustomerGPS]);
 
   const [paymentMethod, setPaymentMethod] = useState('cod'); // 'cod' or 'bank'
   const [bankSlipUploaded, setBankSlipUploaded] = useState(false);
@@ -71,12 +141,55 @@ export default function CheckoutModal({
   const deliveryFee = subtotal >= 3500 ? 0 : 250;
   const grandTotal = subtotal + deliveryFee;
 
-  const hasLocation = currentLocation?.status === 'granted' && currentLocation?.coords;
+  const currentBaseCoords = liveCustomerLoc?.lat
+    ? { lat: liveCustomerLoc.lat, lng: liveCustomerLoc.lng }
+    : currentLocation?.coords;
+  const hasCurrentLocation = Boolean(currentBaseCoords);
+  const hasLocation =
+    deliveryMode === 'current'
+      ? hasCurrentLocation
+      : Boolean(customFormattedAddress.trim() || customPinMoved);
 
-  const handlePlaceOrder = () => {
-    // 1. Strict location validation check
-    if (!hasLocation) {
-      setErrorMessage('Cannot proceed: Live delivery GPS coordinates are mandatory to ensure accurate doorstep delivery.');
+  const handleSearchCustomPlace = async (e) => {
+    e?.preventDefault();
+    if (!placeQuery.trim()) return;
+    sound.playClick();
+    setSearchingPlace(true);
+    const hits = await searchSriLankaPlaces(placeQuery);
+    setPlaceResults(hits);
+    setSearchingPlace(false);
+    if (hits.length === 1) {
+      handleSelectCustomPlace(hits[0]);
+    }
+  };
+
+  const handleSelectCustomPlace = (place) => {
+    sound.playClick();
+    setCustomCoords({ lat: place.lat, lng: place.lng });
+    setCustomPinMoved(true);
+    setCustomFormattedAddress(place.shortName || place.name);
+    setCustomCity(place.city || customCity || 'Colombo');
+    setPlaceResults([]);
+  };
+
+  const handleCustomMapCoordsChange = async (newCoords) => {
+    setCustomCoords(newCoords);
+    setCustomPinMoved(true);
+    try {
+      const geo = await reverseGeocode(newCoords.lat, newCoords.lng);
+      setCustomFormattedAddress(geo.formattedAddress);
+      setCustomCity(geo.city || 'Colombo');
+    } catch (e) {}
+  };
+
+  const handlePlaceOrder = async () => {
+    if (deliveryMode === 'current' && !hasCurrentLocation) {
+      setErrorMessage('Cannot proceed: Live GPS coordinates are mandatory to ensure accurate delivery.');
+      return;
+    }
+
+    if (deliveryMode === 'custom' && !customFormattedAddress.trim() && !customPinMoved) {
+      setErrorMessage('Please search, pin on the map, or enter the delivery destination address (e.g., your Home address).');
       return;
     }
 
@@ -88,8 +201,68 @@ export default function CheckoutModal({
     setIsSubmitting(true);
     setErrorMessage('');
 
+    let resolvedCustomCoords = customCoords;
+    let resolvedCustomAddress = customFormattedAddress.trim();
+    let resolvedCustomCity = customCity.trim();
+
+    if (deliveryMode === 'custom' && !customPinMoved && (resolvedCustomAddress || placeQuery.trim())) {
+      try {
+        const hits = await searchSriLankaPlaces(resolvedCustomAddress || placeQuery.trim());
+        if (hits.length > 0) {
+          resolvedCustomCoords = { lat: hits[0].lat, lng: hits[0].lng };
+          resolvedCustomAddress = resolvedCustomAddress || hits[0].shortName || hits[0].name;
+          resolvedCustomCity = resolvedCustomCity || hits[0].city || 'Colombo';
+        }
+      } catch (e) {}
+    }
+
+    const activeCustomerLive = liveCustomerLoc
+      ? liveCustomerLoc
+      : currentLocation?.coords
+      ? {
+          lat: currentLocation.coords.lat,
+          lng: currentLocation.coords.lng,
+          formattedAddress: currentLocation.formattedAddress || 'Pinned Customer Location',
+          city: currentLocation.city || 'Colombo',
+          detectedAt: new Date().toISOString(),
+          source: 'initial-pin',
+        }
+      : null;
+
+    const finalDeliveryLocation =
+      deliveryMode === 'custom'
+        ? {
+            lat: resolvedCustomCoords?.lat || DEFAULT_SRI_LANKA_COORDS.lat,
+            lng: resolvedCustomCoords?.lng || DEFAULT_SRI_LANKA_COORDS.lng,
+            formattedAddress:
+              resolvedCustomAddress ||
+              [customerInfo.houseNo, customerInfo.streetAddress, resolvedCustomCity].filter(Boolean).join(', ') ||
+              'Custom Delivery Location',
+            streetAddress: customerInfo.streetAddress,
+            houseNo: customerInfo.houseNo,
+            landmark: customerInfo.landmark,
+            notes: customerInfo.deliveryNotes,
+            city: resolvedCustomCity || customerInfo.city || 'Colombo',
+            deliveryMode: 'custom',
+            deliveryLabel: customAddressLabel || 'Custom Address',
+          }
+        : {
+            lat: currentLocation?.coords?.lat || activeCustomerLive.lat,
+            lng: currentLocation?.coords?.lng || activeCustomerLive.lng,
+            formattedAddress:
+              currentLocation?.formattedAddress ||
+              activeCustomerLive?.formattedAddress ||
+              [customerInfo.houseNo, customerInfo.streetAddress, customerInfo.city].filter(Boolean).join(', '),
+            streetAddress: customerInfo.streetAddress,
+            houseNo: customerInfo.houseNo,
+            landmark: customerInfo.landmark,
+            notes: customerInfo.deliveryNotes,
+            city: customerInfo.city || currentLocation?.city || activeCustomerLive?.city || 'Colombo',
+            deliveryMode: 'current',
+            deliveryLabel: 'Current Location',
+          };
+
     setTimeout(() => {
-      // Trigger festive confetti
       try {
         confetti({
           particleCount: 100,
@@ -107,18 +280,9 @@ export default function CheckoutModal({
           altPhone: customerInfo.altPhone,
           email: customerInfo.email,
         },
-        location: {
-          lat: currentLocation.coords.lat,
-          lng: currentLocation.coords.lng,
-          formattedAddress:
-            currentLocation.formattedAddress ||
-            [customerInfo.houseNo, customerInfo.streetAddress, customerInfo.city].filter(Boolean).join(', '),
-          streetAddress: customerInfo.streetAddress,
-          houseNo: customerInfo.houseNo,
-          landmark: customerInfo.landmark,
-          notes: customerInfo.deliveryNotes,
-          city: customerInfo.city || currentLocation.city || 'Colombo',
-        },
+        location: finalDeliveryLocation,
+        customerLiveLocation: activeCustomerLive,
+        hasDifferentDeliveryAddress: deliveryMode === 'custom',
         items: cart.map((item) => ({
           id: item.id,
           name: item.name,
@@ -193,54 +357,270 @@ export default function CheckoutModal({
             </div>
           )}
 
-          {/* 1. Verified Delivery Coordinates & Address */}
-          <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-[#36A84C]" />
-                <h3 className="font-bold text-slate-900 text-sm">Doorstep Delivery Location (Mandatory)</h3>
-              </div>
-              {hasLocation && (
+          {/* 1. Customer Current GPS & Delivery Destination Selector */}
+          <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3.5">
+            {/* Customer's Current Location Banner (Shared with Admin & Rider) */}
+            <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-black text-sky-900 flex items-center gap-1.5 uppercase tracking-wide">
+                  <Compass className="w-3.5 h-3.5 text-sky-600 animate-pulse" />
+                  Your Current Location (ඔබ දැනට සිටින ස්ථානය)
+                </span>
                 <button
-                  onClick={onOpenLocationModal}
-                  className="text-xs text-[#36A84C] font-bold hover:underline cursor-pointer"
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    detectFreshCustomerGPS();
+                  }}
+                  disabled={liveGpsStatus === 'detecting'}
+                  className="text-[10px] font-bold px-2 py-1 rounded-lg bg-white border border-sky-200 text-sky-700 hover:bg-sky-100 cursor-pointer disabled:opacity-60"
                 >
-                  Adjust Pin
+                  {liveGpsStatus === 'detecting' ? 'Detecting...' : 'Refresh Live GPS'}
                 </button>
+              </div>
+              {liveCustomerLoc ? (
+                <div className="text-xs text-slate-700 space-y-0.5">
+                  <p className="font-bold text-slate-900">{liveCustomerLoc.formattedAddress}</p>
+                  <p className="text-[10px] font-mono text-sky-800">
+                    Live GPS: {liveCustomerLoc.lat.toFixed(5)}, {liveCustomerLoc.lng.toFixed(5)} • Shared with Go Mart so we know where you are ordering from.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-[11px] text-amber-800">
+                  {liveGpsStatus === 'detecting'
+                    ? 'Acquiring your current GPS location...'
+                    : 'Live GPS not detected yet. Click "Refresh Live GPS" or set pin below.'}
+                </p>
               )}
             </div>
 
-            {hasLocation ? (
-              <div className="space-y-2">
-                <div className="bg-white p-3 rounded-xl border border-slate-200 text-xs space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#36A84C] animate-ping" />
-                    <span className="font-bold text-slate-900">
-                      Exact GPS: {currentLocation.coords.lat.toFixed(5)}, {currentLocation.coords.lng.toFixed(5)}
-                    </span>
-                  </div>
-                  <p className="text-slate-600 font-medium">{currentLocation.formattedAddress}</p>
-                </div>
-
-                {/* Mini interactive preview map */}
-                <div className="h-32 rounded-xl overflow-hidden border border-slate-200">
-                  <InteractiveMap
-                    coords={currentLocation.coords}
-                    interactive={false}
-                    height="100%"
-                    showDeliveryRadius={true}
-                  />
+            {/* Delivery Destination Mode Choice */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[#36A84C]" />
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    Where Should We Deliver This Order? (භාරදිය යුතු ස්ථානය)
+                  </h3>
                 </div>
               </div>
-            ) : (
-              <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-900 flex items-center justify-between">
-                <span>Location not detected. You must set your delivery pin.</span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
-                  onClick={onOpenLocationModal}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500 text-white font-bold text-xs"
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    setDeliveryMode('current');
+                  }}
+                  className={`p-3 rounded-xl border-2 text-left transition cursor-pointer flex items-start gap-2.5 ${
+                    deliveryMode === 'current'
+                      ? 'border-[#36A84C] bg-emerald-50/70 shadow-xs'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
                 >
-                  Enable GPS
+                  <Navigation
+                    className={`w-4 h-4 mt-0.5 shrink-0 ${
+                      deliveryMode === 'current' ? 'text-[#36A84C]' : 'text-slate-400'
+                    }`}
+                  />
+                  <div>
+                    <p className="font-black text-xs text-slate-900">Deliver Where I Am Now</p>
+                    <p className="text-[10px] text-slate-500">මා දැනට සිටින ස්ථානයටම ගේන්න</p>
+                  </div>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    setDeliveryMode('custom');
+                  }}
+                  className={`p-3 rounded-xl border-2 text-left transition cursor-pointer flex items-start gap-2.5 ${
+                    deliveryMode === 'custom'
+                      ? 'border-[#F69B19] bg-amber-50/70 shadow-xs'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <Home
+                    className={`w-4 h-4 mt-0.5 shrink-0 ${
+                      deliveryMode === 'custom' ? 'text-[#F69B19]' : 'text-slate-400'
+                    }`}
+                  />
+                  <div>
+                    <p className="font-black text-xs text-slate-900">Send to Home / Other Location</p>
+                    <p className="text-[10px] text-slate-500">ගෙදරට හෝ වෙනත් ස්ථානයකට යවන්න</p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Option A: Deliver to Current Location */}
+            {deliveryMode === 'current' && (
+              hasCurrentLocation ? (
+                <div className="space-y-2">
+                  <div className="bg-white p-3 rounded-xl border border-slate-200 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#36A84C] animate-ping" />
+                        <span className="font-bold text-slate-900">
+                          Drop Pin GPS: {currentBaseCoords.lat.toFixed(5)}, {currentBaseCoords.lng.toFixed(5)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onOpenLocationModal}
+                        className="text-xs text-[#36A84C] font-bold hover:underline cursor-pointer"
+                      >
+                        Adjust Pin
+                      </button>
+                    </div>
+                    <p className="text-slate-600 font-medium">
+                      {currentLocation?.formattedAddress || liveCustomerLoc?.formattedAddress}
+                    </p>
+                  </div>
+
+                  <div className="h-32 rounded-xl overflow-hidden border border-slate-200">
+                    <InteractiveMap
+                      coords={currentBaseCoords}
+                      interactive={false}
+                      height="100%"
+                      showDeliveryRadius={true}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-900 flex items-center justify-between">
+                  <span>Location not detected. Enable GPS or choose "Send to Home / Other Location".</span>
+                  <button
+                    type="button"
+                    onClick={onOpenLocationModal}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 text-white font-bold text-xs cursor-pointer"
+                  >
+                    Enable GPS
+                  </button>
+                </div>
+              )
+            )}
+
+            {/* Option B: Manual / Custom Delivery Location */}
+            {deliveryMode === 'custom' && (
+              <div className="bg-white rounded-2xl p-3.5 border-2 border-[#F69B19]/40 space-y-3 animate-in fade-in">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-xs font-black text-[#d97706] flex items-center gap-1.5">
+                    <Home className="w-3.5 h-3.5" />
+                    Manual Delivery Destination (යැවිය යුතු ස්ථානය)
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {['Home', 'Family', 'Office', 'Other'].map((lbl) => (
+                      <button
+                        key={lbl}
+                        type="button"
+                        onClick={() => {
+                          sound.playClick();
+                          setCustomAddressLabel(lbl);
+                        }}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition cursor-pointer ${
+                          customAddressLabel === lbl
+                            ? 'bg-[#F69B19] text-white border-[#F69B19]'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Search Town/Road in Sri Lanka */}
+                <div className="space-y-1.5">
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
+                      <input
+                        type="text"
+                        value={placeQuery}
+                        onChange={(e) => setPlaceQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleSearchCustomPlace(e);
+                        }}
+                        placeholder="Search Home town, road, or landmark (e.g., Nugegoda, Kadawatha)..."
+                        className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs focus:ring-2 focus:ring-[#F69B19] outline-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSearchCustomPlace}
+                      disabled={searchingPlace}
+                      className="px-3.5 py-2 rounded-xl bg-[#F69B19] hover:bg-[#e0890f] text-white font-bold text-xs shrink-0 transition cursor-pointer disabled:opacity-60"
+                    >
+                      {searchingPlace ? 'Finding...' : 'Find'}
+                    </button>
+                  </div>
+
+                  {placeResults.length > 0 && (
+                    <div className="bg-white border border-slate-200 rounded-xl shadow-md divide-y divide-slate-100 max-h-36 overflow-y-auto">
+                      {placeResults.map((place) => (
+                        <button
+                          type="button"
+                          key={place.id}
+                          onClick={() => handleSelectCustomPlace(place)}
+                          className="w-full px-3 py-2 text-left text-xs hover:bg-amber-50 flex items-start gap-2 cursor-pointer"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-[#F69B19] shrink-0 mt-0.5" />
+                          <span className="text-slate-700 font-medium line-clamp-2">{place.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Interactive Map to Tap Delivery Pin */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] text-slate-500">
+                    <span className="font-bold text-slate-700">Tap map to set exact delivery drop pin</span>
+                    {customPinMoved && customCoords && (
+                      <span className="font-mono text-[#36A84C] font-bold">
+                        Pin: {customCoords.lat.toFixed(4)}, {customCoords.lng.toFixed(4)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="h-44 rounded-xl overflow-hidden border border-slate-200">
+                    <InteractiveMap
+                      coords={customCoords}
+                      onCoordsChange={handleCustomMapCoordsChange}
+                      interactive={true}
+                      height="100%"
+                    />
+                  </div>
+                </div>
+
+                {/* Editable Manual Address & City */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      Delivery Street / Full Address (ලිපිනය) *
+                    </label>
+                    <input
+                      type="text"
+                      value={customFormattedAddress}
+                      onChange={(e) => setCustomFormattedAddress(e.target.value)}
+                      placeholder="e.g., No. 45, Temple Road, Maharagama"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs focus:ring-2 focus:ring-[#F69B19] outline-none font-medium"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      City / Town (නගරය)
+                    </label>
+                    <input
+                      type="text"
+                      value={customCity}
+                      onChange={(e) => setCustomCity(e.target.value)}
+                      placeholder="e.g., Maharagama"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs focus:ring-2 focus:ring-[#F69B19] outline-none font-medium"
+                    />
+                  </div>
+                </div>
               </div>
             )}
 
