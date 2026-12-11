@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Bike,
   User,
@@ -15,23 +15,40 @@ import {
   UserPlus,
   Landmark,
   FileCheck,
+  Search,
+  ChevronDown,
+  MapPin,
+  X,
 } from 'lucide-react';
 import { DataStore } from '../services/dataStore';
 import { sound } from '../services/sound';
 
-const SRI_LANKA_ZONES = [
-  'Colombo',
-  'Gampaha / Negombo',
-  'Kalutara',
-  'Kandy',
-  'Galle',
-  'Matara',
-  'Kurunegala',
-  'Ratnapura',
-  'Anuradhapura',
-  'Kegalle',
-  'Badulla',
-  'Islandwide / Other',
+const SRI_LANKA_DISTRICTS = [
+  { name: 'Ampara', sinhala: 'අම්පාර' },
+  { name: 'Anuradhapura', sinhala: 'අනුරාධපුර' },
+  { name: 'Badulla', sinhala: 'බදුල්ල' },
+  { name: 'Batticaloa', sinhala: 'මඩකලපුව' },
+  { name: 'Colombo', sinhala: 'කොළඹ' },
+  { name: 'Galle', sinhala: 'ගාල්ල' },
+  { name: 'Gampaha', sinhala: 'ගම්පහ' },
+  { name: 'Hambantota', sinhala: 'හම්බන්තොට' },
+  { name: 'Jaffna', sinhala: 'යාපනය' },
+  { name: 'Kalutara', sinhala: 'කළුතර' },
+  { name: 'Kandy', sinhala: 'මහනුවර' },
+  { name: 'Kegalle', sinhala: 'කෑගල්ල' },
+  { name: 'Kilinochchi', sinhala: 'කිලිනොච්චිය' },
+  { name: 'Kurunegala', sinhala: 'කුරුණෑගල' },
+  { name: 'Mannar', sinhala: 'මන්නාරම' },
+  { name: 'Matale', sinhala: 'මාතලේ' },
+  { name: 'Matara', sinhala: 'මාතර' },
+  { name: 'Monaragala', sinhala: 'මොණරාගල' },
+  { name: 'Mullaitivu', sinhala: 'මුලතිව්' },
+  { name: 'Nuwara Eliya', sinhala: 'නුවරඑළිය' },
+  { name: 'Polonnaruwa', sinhala: 'පොළොන්නරුව' },
+  { name: 'Puttalam', sinhala: 'පුත්තලම' },
+  { name: 'Ratnapura', sinhala: 'රත්නපුර' },
+  { name: 'Trincomalee', sinhala: 'ත්‍රිකුණාමලය' },
+  { name: 'Vavuniya', sinhala: 'වවුනියාව' },
 ];
 
 const SRI_LANKA_BANKS = [
@@ -128,6 +145,31 @@ export default function RiderAuthPortal({ onAuthSuccess, onBackToStore }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [districtDropdownOpen, setDistrictDropdownOpen] = useState(false);
+  const [districtSearch, setDistrictSearch] = useState('');
+  const districtDropdownRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (districtDropdownRef.current && !districtDropdownRef.current.contains(event.target)) {
+        setDistrictDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  const filteredDistricts = SRI_LANKA_DISTRICTS.filter((d) => {
+    const q = districtSearch.trim().toLowerCase();
+    if (!q) return true;
+    return d.name.toLowerCase().includes(q) || d.sinhala.includes(q);
+  });
+
+  const selectedDistrictObj =
+    SRI_LANKA_DISTRICTS.find((d) => d.name === formData.operatingZone) || {
+      name: formData.operatingZone || 'Colombo',
+      sinhala: '',
+    };
 
   const [loginData, setLoginData] = useState({
     identifier: '',
@@ -588,17 +630,94 @@ export default function RiderAuthPortal({ onAuthSuccess, onBackToStore }) {
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-bold text-slate-700 mb-1">Operating District / Zone *</label>
-                        <select
-                          value={formData.operatingZone}
-                          onChange={(e) => updateField('operatingZone', e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-slate-200 outline-none focus:ring-2 focus:ring-[#36A84C] bg-white"
+                      <div ref={districtDropdownRef} className="relative">
+                        <label className="block font-bold text-slate-700 mb-1">
+                          Operating District / Zone * (දිස්ත්‍රික්ක 25ම)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sound.playClick();
+                            setDistrictDropdownOpen((prev) => !prev);
+                          }}
+                          className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-[#36A84C] bg-white flex items-center justify-between gap-2 text-left cursor-pointer"
                         >
-                          {SRI_LANKA_ZONES.map((z) => (
-                            <option key={z} value={z}>{z}</option>
-                          ))}
-                        </select>
+                          <span className="flex items-center gap-1.5 font-semibold text-slate-800 truncate">
+                            <MapPin className="w-3.5 h-3.5 text-[#36A84C] shrink-0" />
+                            <span>
+                              {selectedDistrictObj.name}
+                              {selectedDistrictObj.sinhala ? ` (${selectedDistrictObj.sinhala})` : ''}
+                            </span>
+                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
+                              districtDropdownOpen ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {districtDropdownOpen && (
+                          <div className="absolute left-0 right-0 bottom-full mb-1.5 sm:top-full sm:bottom-auto sm:mt-1.5 z-40 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden animate-in fade-in">
+                            {/* Search Bar inside District Picker */}
+                            <div className="p-2 border-b border-slate-100 bg-slate-50 flex items-center gap-1.5">
+                              <Search className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
+                              <input
+                                type="text"
+                                autoFocus
+                                value={districtSearch}
+                                onChange={(e) => setDistrictSearch(e.target.value)}
+                                placeholder="Search district... (උදා: Ampara, කොළඹ)"
+                                className="w-full bg-transparent text-xs text-slate-800 placeholder-slate-400 outline-none py-1"
+                              />
+                              {districtSearch && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDistrictSearch('')}
+                                  className="p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                                  aria-label="Clear search"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            {/* All 25 Districts List */}
+                            <div className="max-h-52 overflow-y-auto divide-y divide-slate-50">
+                              {filteredDistricts.length === 0 ? (
+                                <div className="px-3 py-4 text-center text-slate-400 text-xs">
+                                  දිස්ත්‍රික්කයක් හමු නොවීය ("{districtSearch}")
+                                </div>
+                              ) : (
+                                filteredDistricts.map((d) => {
+                                  const isSelected = formData.operatingZone === d.name;
+                                  return (
+                                    <button
+                                      key={d.name}
+                                      type="button"
+                                      onClick={() => {
+                                        sound.playClick();
+                                        updateField('operatingZone', d.name);
+                                        setDistrictDropdownOpen(false);
+                                        setDistrictSearch('');
+                                      }}
+                                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-emerald-50 text-[#15803D] font-bold'
+                                          : 'text-slate-700 hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      <span>
+                                        {d.name}{' '}
+                                        <span className="text-slate-400 font-normal">({d.sinhala})</span>
+                                      </span>
+                                      {isSelected && <CheckCircle2 className="w-3.5 h-3.5 text-[#36A84C] shrink-0" />}
+                                    </button>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       <div>
