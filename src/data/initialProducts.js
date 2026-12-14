@@ -4552,6 +4552,20 @@ export const INITIAL_PRODUCTS = [
     description: 'Full-size 500ml Monster Energy drink with L-carnitine, ginseng, and smooth citrus boost.',
     popular: true,
   },
+  {
+    id: 'p-216',
+    name: 'Elephant House Tonic Water (500ml)',
+    sinhalaName: 'එලිෆන්ට් හවුස් ටොනික් වෝටර් 500ml',
+    category: 'household',
+    price: 280,
+    unit: '500 ml bottle',
+    image: './products/p-216.jpg',
+    inStock: true,
+    stockCount: 45,
+    discountPercent: 0,
+    description: 'Crisp sparkling Elephant House Tonic beverage ideal for chilling and everyday refreshment.',
+    popular: true,
+  },
 
   // ==========================================
   // 6. 18+ RESTRICTED SECTION (වයස 18+ භාණ්ඩ)
@@ -4652,20 +4666,6 @@ export const INITIAL_PRODUCTS = [
     stockCount: 20,
     discountPercent: 0,
     description: 'High-heat long-burning coconut shell BBQ charcoal briquettes with free firestarters (18+ only).',
-    popular: true,
-  },
-  {
-    id: 'p-216',
-    name: 'Elephant House Tonic Water Mixer (500ml)',
-    sinhalaName: 'එලිෆන්ට් හවුස් ටොනික් වෝටර් 500ml (18+)',
-    category: 'adult18',
-    price: 280,
-    unit: '500 ml bottle',
-    image: './products/p-216.jpg',
-    inStock: true,
-    stockCount: 45,
-    discountPercent: 0,
-    description: 'Crisp sparkling quinine mixer bottle crafted for evening mocktails and party lounges (18+ only).',
     popular: true,
   },
   {
