@@ -15,6 +15,7 @@ import CustomerServicesView from './components/CustomerServicesView';
 import ServicesPortal from './components/ServicesPortal';
 import { DataStore } from './services/dataStore';
 import { sound } from './services/sound';
+import { matchesSmartSearch } from './utils/searchMatch';
 import { 
   Sparkles, 
   MapPin, 
@@ -291,13 +292,7 @@ export default function App() {
         return false;
       }
 
-      const q = searchQuery.toLowerCase().trim();
-      const matchesSearch =
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.sinhalaName?.toLowerCase().includes(q) ||
-        p.description?.toLowerCase().includes(q);
-      return matchesSearch;
+      return matchesSmartSearch(p, searchQuery);
     });
   }, [products, activeCategory, searchQuery, ageVerified18]);
 
