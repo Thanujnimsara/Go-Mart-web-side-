@@ -104,7 +104,7 @@ export function getProductAisleMeta(product) {
 
   // 10. Biscuits, Layer Cakes, Wafers & Chocolates (check BEFORE dairy_milk so Milk Chocolate & Milk Shortcake stay here!)
   if (
-    /(biscuit|cracker|wafer|cookie|layer cake|soft log|choky magic|magic olo|chocolate|ferrero|snickers|kitkat|cadbury|dairy milk|roccoa|pebbles|kandos|ritzbury)/i.test(
+    /(biscuit|cracker|wafer|cookie|layer cake|soft log|choky magic|magic olo|cheese buttons|dark fantasy|parle-g|biscoff|digestive|bourbon|gluco|chocolate|ferrero|snickers|kitkat|cadbury|dairy milk|roccoa|pebbles|kandos|ritzbury)/i.test(
       name
     ) &&
     !/(milk powder|fresh milk|flavoured milk|milo|ice cream|gelato|frozen|wonder|imorich|cargills magic)/i.test(name)
