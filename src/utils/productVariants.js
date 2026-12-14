@@ -75,13 +75,22 @@ export function getProductVariantConfig(product) {
     meta.kind === 'volume';
 
   if (isCookingOil) {
-    const mlPresets = [
-      { key: '250ml', label: '250 ml (Bottle)', shortLabel: '250ml', ml: 250 },
-      { key: '500ml', label: '500 ml (Bottle)', shortLabel: '500ml', ml: 500 },
-      { key: '750ml', label: '750 ml (Bottle)', shortLabel: '750ml', ml: 750 },
-      { key: '1l', label: '1 L (Bottle)', shortLabel: '1 L', ml: 1000 },
-      { key: '2l', label: '2 L (Bottle)', shortLabel: '2 L', ml: 2000 },
-    ];
+    const mlMap = new Map([
+      [250, { key: '250ml', label: '250 ml (Bottle)', shortLabel: '250ml', ml: 250 }],
+      [500, { key: '500ml', label: '500 ml (Bottle)', shortLabel: '500ml', ml: 500 }],
+      [750, { key: '750ml', label: '750 ml (Bottle)', shortLabel: '750ml', ml: 750 }],
+      [1000, { key: '1l', label: '1 L (Bottle)', shortLabel: '1 L', ml: 1000 }],
+      [2000, { key: '2l', label: '2 L (Bottle)', shortLabel: '2 L', ml: 2000 }],
+    ]);
+    if (!mlMap.has(meta.baseMl) && meta.baseMl >= 100 && meta.baseMl <= 5000) {
+      mlMap.set(meta.baseMl, {
+        key: `${meta.baseMl}ml`,
+        label: unit,
+        shortLabel: `${meta.baseMl}ml`,
+        ml: meta.baseMl,
+      });
+    }
+    const mlPresets = Array.from(mlMap.values()).sort((a, b) => a.ml - b.ml);
     const options = mlPresets.map((p) => {
       const isDefault = p.ml === meta.baseMl;
       return {

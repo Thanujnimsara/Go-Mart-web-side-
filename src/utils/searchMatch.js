@@ -17,6 +17,8 @@ const SYNONYMS = {
   'haal': ['rice', 'samba', 'nadu', 'kakulu', 'basmati'],
   'parippu': ['dhal'],
   'pol thel': ['coconut cooking oil', 'coconut oil'],
+  'cocount': ['coconut'],
+  'thel': ['oil'],
   'lunu': ['salt'],
   'piti': ['flour', 'milk powder'],
   'kiri piti': ['milk powder'],
