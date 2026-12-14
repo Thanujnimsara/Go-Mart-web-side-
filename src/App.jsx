@@ -16,6 +16,7 @@ import ServicesPortal from './components/ServicesPortal';
 import { DataStore } from './services/dataStore';
 import { sound } from './services/sound';
 import { matchesSmartSearch } from './utils/searchMatch';
+import { sortProductsByAisle, groupProductsIntoSections } from './utils/catalogOrder';
 import { 
   Sparkles, 
   MapPin, 
@@ -279,7 +280,7 @@ export default function App() {
 
   // Filtered products calculation (18+ items strictly hidden unless verified & selected)
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
+    const matched = products.filter((p) => {
       const isAdultItem = p.category === 'adult18';
 
       if (isAdultItem) {
@@ -294,7 +295,29 @@ export default function App() {
 
       return matchesSmartSearch(p, searchQuery);
     });
+    return sortProductsByAisle(matched);
   }, [products, activeCategory, searchQuery, ageVerified18]);
+
+  const aisleSections = useMemo(() => {
+    if (activeCategory !== 'all' || searchQuery.trim()) return [];
+    return groupProductsIntoSections(filteredProducts);
+  }, [filteredProducts, activeCategory, searchQuery]);
+
+  const renderProductCard = (product) => {
+    const cartItem = cart.find((i) => i.id === product.id);
+    const quantity = cartItem ? cartItem.quantity : 0;
+
+    return (
+      <ProductCard
+        key={product.id}
+        product={product}
+        quantity={quantity}
+        cart={cart}
+        onAddToCart={handleAddToCart}
+        onUpdateQuantity={handleUpdateQuantity}
+      />
+    );
+  };
 
   // Product counts per category (All Items strictly excludes 18+ items)
   const productCounts = useMemo(() => {
@@ -508,23 +531,64 @@ export default function App() {
                     Reset All Filters
                   </button>
                 </div>
+              ) : aisleSections.length > 0 ? (
+                <div className="space-y-7">
+                  {/* Quick-Jump Supermarket Aisle Strip */}
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1.5 -mx-1 px-1">
+                    <span className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider shrink-0 pr-1">
+                      Aisles:
+                    </span>
+                    {aisleSections.map((sec) => (
+                      <button
+                        key={sec.key}
+                        type="button"
+                        onClick={() => {
+                          sound.playClick();
+                          document.getElementById(`aisle-${sec.key}`)?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          });
+                        }}
+                        className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-emerald-50 border border-slate-200 hover:border-[#36A84C] text-xs font-bold text-slate-700 hover:text-[#166534] shadow-xs transition-all"
+                      >
+                        <span>{sec.emoji}</span>
+                        <span>{sec.title.split('&')[0].split(',')[0].trim()}</span>
+                        <span className="text-[10px] font-extrabold text-slate-400">({sec.items.length})</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Grouped Supermarket Aisle Sections */}
+                  {aisleSections.map((sec) => (
+                    <section key={sec.key} id={`aisle-${sec.key}`} className="scroll-mt-24 space-y-3">
+                      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-50/90 via-white to-slate-50 border border-emerald-100/80 shadow-xs">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-9 h-9 rounded-xl bg-white border border-emerald-200/80 shadow-xs flex items-center justify-center text-xl shrink-0">
+                            {sec.emoji}
+                          </span>
+                          <div className="min-w-0">
+                            <h3 className="text-sm sm:text-base font-black text-slate-800 tracking-tight truncate">
+                              {sec.title}
+                            </h3>
+                            <p className="text-[11px] font-bold text-[#36A84C] truncate">
+                              {sec.sinhala}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="shrink-0 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-[11px] font-extrabold text-slate-600 shadow-2xs">
+                          {sec.items.length} items
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4.5">
+                        {sec.items.map(renderProductCard)}
+                      </div>
+                    </section>
+                  ))}
+                </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4.5">
-                  {filteredProducts.map((product) => {
-                    const cartItem = cart.find((i) => i.id === product.id);
-                    const quantity = cartItem ? cartItem.quantity : 0;
-
-                    return (
-                      <ProductCard
-                        key={product.id}
-                        product={product}
-                        quantity={quantity}
-                        cart={cart}
-                        onAddToCart={handleAddToCart}
-                        onUpdateQuantity={handleUpdateQuantity}
-                      />
-                    );
-                  })}
+                  {filteredProducts.map(renderProductCard)}
                 </div>
               )}
 

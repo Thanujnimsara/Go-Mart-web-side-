@@ -12,6 +12,7 @@ import {
   orderBy,
 } from 'firebase/firestore';
 import { INITIAL_PRODUCTS } from '../data/initialProducts';
+import { sortProductsByAisle } from '../utils/catalogOrder';
 import { sound } from './sound';
 import { getFirestoreDb, isFirebaseConfigured } from './firebase';
 
@@ -233,17 +234,7 @@ function sanitizeForFirestore(value) {
 }
 
 function sortProducts(list) {
-  return [...list].sort((a, b) => {
-    const aOrder = typeof a.sortOrder === 'number' ? a.sortOrder : null;
-    const bOrder = typeof b.sortOrder === 'number' ? b.sortOrder : null;
-    if (aOrder !== null && bOrder !== null) return aOrder - bOrder;
-    const aNum = /^p-(\d+)$/.exec(a.id || '');
-    const bNum = /^p-(\d+)$/.exec(b.id || '');
-    if (aNum && bNum) return Number(aNum[1]) - Number(bNum[1]);
-    if (!aNum && bNum) return -1;
-    if (aNum && !bNum) return 1;
-    return String(a.id || '').localeCompare(String(b.id || ''));
-  });
+  return sortProductsByAisle(list);
 }
 
 function stripSensitiveUserFields(customer) {
@@ -287,18 +278,21 @@ export const DataStore = {
       if (data) {
         const parsed = JSON.parse(data);
         if (parsed.length > 0) {
-          return parsed.map((p) =>
-            typeof p.image === 'string' && p.image.startsWith('/products/')
-              ? { ...p, image: `.${p.image}` }
-              : p
+          return sortProducts(
+            parsed.map((p) =>
+              typeof p.image === 'string' && p.image.startsWith('/products/')
+                ? { ...p, image: `.${p.image}` }
+                : p
+            )
           );
         }
       }
     } catch {
       // ignore storage errors
     }
-    localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(INITIAL_PRODUCTS));
-    return INITIAL_PRODUCTS;
+    const sortedInitial = sortProducts(INITIAL_PRODUCTS);
+    localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(sortedInitial));
+    return sortedInitial;
   },
 
   saveProducts(products) {
