@@ -5500,4 +5500,18 @@ export const INITIAL_PRODUCTS = [
     description: 'Imported Omega-3 rich Atlantic Salmon portion fillets vacuum-sealed for freshness.',
     popular: false,
   },
+  {
+    id: 'p-383',
+    name: 'Munchee Chocolate Cream Biscuits (400g)',
+    sinhalaName: 'මන්චි චොකලට් ක්‍රීම් බිස්කට් 400g',
+    category: 'household',
+    price: 590,
+    unit: '400 g pack',
+    image: './products/p-383.jpg',
+    inStock: true,
+    stockCount: 70,
+    discountPercent: 0,
+    description: 'Sri Lanka favourite CBL Munchee crunchy cocoa biscuits filled with smooth real chocolate cream.',
+    popular: true,
+  },
 ];
