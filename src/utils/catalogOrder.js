@@ -51,13 +51,15 @@ export function getProductAisleMeta(product) {
     return { sectionKey: 'vegetables', subRank: vegSub };
   }
 
-  // 6. Meat, Eggs, Sausages & Canned Tin Fish
+  // 6. Meat, Fresh Fish, Seafood, Dry Fish, Eggs, Sausages & Canned Tin Fish
   if (cat === 'meat') {
     let sub = 50;
-    if (/chicken|prawns|sailfish|thalapath/.test(name) && !/sausage/.test(name)) sub = 10;
-    else if (/egg|sprats/.test(name)) sub = 20;
-    else if (/sausage/.test(name)) sub = 30;
-    else if (/mackerel|tuna|canned fish/.test(name)) sub = 40;
+    if (/canned|tin\b|jack mackerel|tuna chunks/.test(name + ' ' + unit)) sub = 40;
+    else if (/sausage|fish finger|chinese roll/.test(name)) sub = 30;
+    else if (/dried|karawala|sprats|umbalkada|maldive fish/.test(name)) sub = 25;
+    else if (/egg/.test(name)) sub = 20;
+    else if (/chicken/.test(name)) sub = 10;
+    else sub = 12; // Fresh Fish, Prawns, Cuttlefish, Crabs & Fillets
     return { sectionKey: 'meat_fish', subRank: sub };
   }
 

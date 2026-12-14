@@ -130,11 +130,11 @@ export function getProductVariantConfig(product) {
   // 3. Vegetables & Fruits (Produce)
   const isProduce = cat === 'produce';
 
-  // 4. Fresh Loose Meat, Prawns, Fish & Dried Sprats (NOT canned tins or factory sausage packs)
+  // 4. Fresh Loose Meat, Prawns, Fresh Fish & Dry Fish (NOT canned tins or factory sausage/frozen snack packs)
   const isFreshLooseMeat =
     cat === 'meat' &&
     meta.kind === 'mass' &&
-    !/(sausage|tin|mackerel|tuna|canned|egg)/i.test(name + ' ' + unit);
+    !/(sausage|tin\b|canned|egg|finger|chinese roll|frozen.*fillet)/i.test(name + ' ' + unit);
 
   if (!isBulkEssential && !isProduce && !isFreshLooseMeat) {
     return null;
