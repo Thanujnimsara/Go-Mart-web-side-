@@ -149,6 +149,7 @@ export default function App() {
         ...cart,
         {
           id: product.id,
+          baseProductId: product.baseProductId || product.id,
           name: product.name,
           sinhalaName: product.sinhalaName,
           price: product.price,
@@ -523,6 +524,7 @@ export default function App() {
                         key={product.id}
                         product={product}
                         quantity={quantity}
+                        cart={cart}
                         onAddToCart={handleAddToCart}
                         onUpdateQuantity={handleUpdateQuantity}
                       />

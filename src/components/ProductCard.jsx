@@ -1,33 +1,87 @@
-import React from 'react';
-import { Plus, Minus, Check, Flame, AlertCircle } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Plus, Minus, Flame, AlertCircle, SlidersHorizontal } from 'lucide-react';
 import { sound } from '../services/sound';
+import { getProductVariantConfig, buildCustomVariant } from '../utils/productVariants';
 
 export default function ProductCard({
   product,
   quantity = 0,
+  cart = [],
   onAddToCart,
   onUpdateQuantity,
 }) {
   const isOutOfStock = !product.inStock || product.stockCount === 0;
+  const variantConfig = useMemo(() => getProductVariantConfig(product), [product]);
+
+  const [selectedKey, setSelectedKey] = useState(() => variantConfig?.defaultKey || 'default');
+  const [customActive, setCustomActive] = useState(false);
+  const [customAmount, setCustomAmount] = useState('');
+  const [customUnit, setCustomUnit] = useState(() => variantConfig?.customUnits?.[0] || 'g');
+
+  const activeVariant = useMemo(() => {
+    if (!variantConfig) return null;
+    if (customActive) {
+      const built = buildCustomVariant(variantConfig, customAmount, customUnit);
+      if (built) return built;
+    }
+    return (
+      variantConfig.options.find((o) => o.key === selectedKey) ||
+      variantConfig.options.find((o) => o.isDefault) ||
+      variantConfig.options[0]
+    );
+  }, [variantConfig, customActive, customAmount, customUnit, selectedKey]);
+
+  const displayUnit = activeVariant ? activeVariant.label : product.unit;
+  const displayPrice = activeVariant ? activeVariant.price : product.price;
+  const cartItemId =
+    !variantConfig || !activeVariant || activeVariant.isDefault
+      ? product.id
+      : `${product.id}__${activeVariant.shortLabel.replace(/\s+/g, '')}`;
+
+  const matchedCartItem = useMemo(() => {
+    if (Array.isArray(cart) && cart.length > 0) {
+      return cart.find((i) => i.id === cartItemId);
+    }
+    return null;
+  }, [cart, cartItemId]);
+
+  const activeQuantity = Array.isArray(cart) && variantConfig
+    ? matchedCartItem?.quantity || 0
+    : matchedCartItem?.quantity ?? quantity;
+
+  const otherVariantsInCart = useMemo(() => {
+    if (!Array.isArray(cart) || !variantConfig) return [];
+    return cart.filter(
+      (i) =>
+        i.id !== cartItemId &&
+        (i.id === product.id || i.baseProductId === product.id || i.id.startsWith(`${product.id}__`))
+    );
+  }, [cart, cartItemId, product.id, variantConfig]);
 
   const handleAdd = (e) => {
     e.stopPropagation();
     if (isOutOfStock) return;
     sound.playClick();
-    onAddToCart(product);
+    onAddToCart({
+      ...product,
+      id: cartItemId,
+      baseProductId: product.id,
+      unit: displayUnit,
+      price: displayPrice,
+    });
   };
 
   const handleIncrement = (e) => {
     e.stopPropagation();
     if (isOutOfStock) return;
     sound.playClick();
-    onUpdateQuantity(product.id, quantity + 1);
+    onUpdateQuantity(cartItemId, activeQuantity + 1);
   };
 
   const handleDecrement = (e) => {
     e.stopPropagation();
     sound.playClick();
-    onUpdateQuantity(product.id, Math.max(0, quantity - 1));
+    onUpdateQuantity(cartItemId, Math.max(0, activeQuantity - 1));
   };
 
   return (
@@ -82,9 +136,9 @@ export default function ProductCard({
 
         {/* Product Meta */}
         <div className="space-y-1 mb-2">
-          {/* Unit pill */}
+          {/* Active Unit pill */}
           <span className="inline-block text-[11px] font-bold text-[#36A84C] bg-[#36A84C]/10 px-2 py-0.5 rounded-md">
-            {product.unit}
+            {displayUnit}
           </span>
 
           <h3 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 group-hover:text-[#36A84C] transition">
@@ -95,6 +149,101 @@ export default function ProductCard({
             {product.sinhalaName}
           </p>
         </div>
+
+        {/* Flexible Weight / Volume / Portion Selector */}
+        {variantConfig && !isOutOfStock && (
+          <div className="mb-2 pt-1.5 border-t border-slate-100 space-y-1.5">
+            <div className="flex items-center justify-between text-[10px] font-bold text-slate-500">
+              <span>ප්‍රමාණය තෝරන්න:</span>
+              {otherVariantsInCart.length > 0 && (
+                <span className="text-[#36A84C] font-extrabold truncate max-w-[95px]">
+                  +Cart: {otherVariantsInCart.map((v) => `${v.unit}(${v.quantity})`).join(', ')}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              {variantConfig.options.map((opt) => {
+                const isSelected = !customActive && activeVariant?.key === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sound.playClick();
+                      setCustomActive(false);
+                      setSelectedKey(opt.key);
+                    }}
+                    className={`px-1.5 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#36A84C] text-white border-[#36A84C] shadow-2xs'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:border-[#36A84C]/60 hover:text-[#36A84C]'
+                    }`}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+
+              {variantConfig.customUnits && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    sound.playClick();
+                    setCustomActive((prev) => !prev);
+                  }}
+                  className={`px-1.5 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer inline-flex items-center gap-0.5 ${
+                    customActive
+                      ? 'bg-[#F69B19] text-white border-[#F69B19] shadow-2xs'
+                      : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                  }`}
+                  title="Enter custom weight or volume"
+                >
+                  <SlidersHorizontal className="w-2.5 h-2.5" />
+                  <span>වෙනත්</span>
+                </button>
+              )}
+            </div>
+
+            {customActive && variantConfig.customUnits && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex items-center gap-1 bg-amber-50/80 border border-amber-200 rounded-xl p-1"
+              >
+                <input
+                  type="number"
+                  min="1"
+                  step="any"
+                  value={customAmount}
+                  onChange={(e) => setCustomAmount(e.target.value)}
+                  placeholder={customUnit === 'kg' || customUnit === 'L' ? '1.5' : '750'}
+                  className="w-full min-w-0 bg-white px-2 py-1 rounded-lg border border-amber-200 text-[11px] font-bold text-slate-800 outline-none focus:ring-1 focus:ring-[#F69B19]"
+                />
+                <div className="flex rounded-lg overflow-hidden border border-amber-200 shrink-0">
+                  {variantConfig.customUnits.map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => {
+                        sound.playClick();
+                        setCustomUnit(u);
+                      }}
+                      className={`px-1.5 py-1 text-[10px] font-black cursor-pointer ${
+                        customUnit === u
+                          ? 'bg-[#F69B19] text-white'
+                          : 'bg-white text-slate-600 hover:bg-amber-100'
+                      }`}
+                    >
+                      {u}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Pricing & Add / Quantity Selector */}
@@ -102,9 +251,11 @@ export default function ProductCard({
         
         {/* Price Display */}
         <div>
-          <div className="text-[10px] text-slate-400 font-semibold uppercase leading-none">Price</div>
+          <div className="text-[10px] text-slate-400 font-semibold uppercase leading-none">
+            {variantConfig ? displayUnit : 'Price'}
+          </div>
           <div className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-            Rs. {product.price.toLocaleString()}
+            Rs. {displayPrice.toLocaleString()}
           </div>
         </div>
 
@@ -116,7 +267,7 @@ export default function ProductCard({
           >
             Sold Out
           </button>
-        ) : quantity === 0 ? (
+        ) : activeQuantity === 0 ? (
           <button
             onClick={handleAdd}
             className="flex items-center gap-1 py-1.5 px-3 rounded-xl bg-[#36A84C] hover:bg-[#2e9241] active:scale-95 text-white font-bold text-xs shadow-xs hover:shadow-md transition cursor-pointer"
@@ -134,7 +285,7 @@ export default function ProductCard({
               <Minus className="w-3.5 h-3.5" />
             </button>
             <span className="px-2 text-xs font-black min-w-[20px] text-center select-none">
-              {quantity}
+              {activeQuantity}
             </span>
             <button
               onClick={handleIncrement}
