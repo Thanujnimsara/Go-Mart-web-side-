@@ -5514,4 +5514,18 @@ export const INITIAL_PRODUCTS = [
     description: 'Sri Lanka favourite CBL Munchee crunchy cocoa biscuits filled with smooth real chocolate cream.',
     popular: true,
   },
+  {
+    id: 'p-384',
+    name: 'Munchee Chocolate Cream Biscuits (100g)',
+    sinhalaName: 'මන්චි චොකලට් ක්‍රීම් බිස්කට් 100g',
+    category: 'household',
+    price: 180,
+    unit: '100 g pack',
+    image: './products/p-384.jpg',
+    inStock: true,
+    stockCount: 85,
+    discountPercent: 0,
+    description: 'Handy 100g pack of CBL Munchee crunchy cocoa biscuits sandwiched with smooth real chocolate cream.',
+    popular: true,
+  },
 ];
