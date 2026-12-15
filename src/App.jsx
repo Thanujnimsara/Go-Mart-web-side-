@@ -224,6 +224,11 @@ export default function App() {
     setOrders(updatedList);
   };
 
+  const handleDeleteOrder = async (orderId) => {
+    const updatedList = await DataStore.deleteOrder(orderId);
+    setOrders(updatedList);
+  };
+
   const handleUpdatePartnerShops = async (shops) => {
     const saved = await DataStore.savePartnerShops(shops);
     setPartnerShops(saved);
@@ -640,6 +645,7 @@ export default function App() {
             onAssignOrderShop={handleAssignOrderShop}
             onUpdateRiderStatus={handleUpdateRiderStatus}
             onUpdateOrderStatus={handleUpdateOrderStatus}
+            onDeleteOrder={handleDeleteOrder}
             onUpdateProductStock={handleUpdateProductStock}
             onSaveProduct={handleSaveProduct}
             onDeleteProduct={handleDeleteProduct}

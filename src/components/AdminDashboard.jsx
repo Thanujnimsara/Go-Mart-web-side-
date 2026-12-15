@@ -214,6 +214,7 @@ export default function AdminDashboard({
   onAssignOrderShop,
   onUpdateRiderStatus,
   onUpdateOrderStatus,
+  onDeleteOrder,
   onUpdateProductStock,
   onSaveProduct,
   onDeleteProduct,
@@ -232,6 +233,8 @@ export default function AdminDashboard({
   const [adminRingMutedForIds, setAdminRingMutedForIds] = useState([]);
   const [adminServiceMutedForIds, setAdminServiceMutedForIds] = useState([]);
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState(null);
+  const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState(null);
+  const [deletingOrderId, setDeletingOrderId] = useState(null);
   const [packedItemsByOrder, setPackedItemsByOrder] = useState(() => {
     try {
       const saved = localStorage.getItem('gomart_admin_packed_items_v1');
@@ -1533,7 +1536,7 @@ export default function AdminDashboard({
                           Advance Delivery Pipeline:
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <button
                             onClick={() => {
                               sound.playClick();
@@ -1575,6 +1578,55 @@ export default function AdminDashboard({
                           >
                             3. Mark Delivered ✓
                           </button>
+
+                          {onDeleteOrder && (
+                            confirmDeleteOrderId === order.id ? (
+                              <div className="flex items-center gap-1.5 bg-red-50 border border-red-200 px-2 py-1 rounded-xl">
+                                <span className="text-[11px] font-black text-red-700">Delete?</span>
+                                <button
+                                  type="button"
+                                  disabled={deletingOrderId === order.id}
+                                  onClick={async () => {
+                                    sound.playClick();
+                                    setDeletingOrderId(order.id);
+                                    try {
+                                      await onDeleteOrder(order.id);
+                                      if (selectedInvoiceOrder?.id === order.id) {
+                                        setSelectedInvoiceOrder(null);
+                                      }
+                                      setConfirmDeleteOrderId(null);
+                                      showToast(`✓ Order ${order.id} deleted permanently.`);
+                                    } finally {
+                                      setDeletingOrderId(null);
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white font-black text-[11px] cursor-pointer disabled:opacity-60"
+                                >
+                                  {deletingOrderId === order.id ? 'Deleting...' : 'Yes, Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteOrderId(null)}
+                                  className="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 font-bold text-[11px] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  sound.playClick();
+                                  setConfirmDeleteOrderId(order.id);
+                                }}
+                                className="px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                                title="Delete this order from Live Orders & Dispatch"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete Order</span>
+                              </button>
+                            )
+                          )}
                         </div>
                       </div>
 

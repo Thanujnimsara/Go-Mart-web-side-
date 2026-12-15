@@ -426,9 +426,9 @@ export const DataStore = {
   getOrders() {
     try {
       const data = localStorage.getItem(STORAGE_KEYS.ORDERS);
-      if (data) {
+      if (data !== null) {
         const parsed = JSON.parse(data);
-        if (parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     } catch {
       // ignore storage errors
@@ -519,6 +519,23 @@ export const DataStore = {
     if (updatedOrder) {
       this.broadcastEvent({ type: 'ORDER_STATUS_CHANGED', payload: updatedOrder });
       this.cloudUpdateOrderFields(orderId, { ...fields, updatedAt });
+    }
+    return updated;
+  },
+
+  async deleteOrder(orderId) {
+    if (!orderId) return this.getOrders();
+    const updated = this.getOrders().filter((o) => o.id !== orderId);
+    this.saveOrders(updated);
+    this.broadcastEvent({ type: 'ORDERS_SYNCED', payload: updated });
+
+    const db = getFirestoreDb();
+    if (db) {
+      try {
+        await deleteDoc(doc(db, 'orders', orderId));
+      } catch (err) {
+        console.warn('Firestore order delete failed:', err);
+      }
     }
     return updated;
   },
@@ -1563,6 +1580,9 @@ export const DataStore = {
                 });
                 batch.set(metaRef, { seededAt: new Date().toISOString() });
                 await batch.commit();
+              } else {
+                localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify([]));
+                this.broadcastEvent({ type: 'ORDERS_SYNCED', payload: [] }, true);
               }
             } catch (err) {
               console.warn('Initial orders cloud seed failed:', err);
