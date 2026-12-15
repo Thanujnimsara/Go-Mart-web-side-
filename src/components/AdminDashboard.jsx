@@ -38,10 +38,14 @@ import {
   BellRing,
   Wrench,
   Compass,
-  Home
+  Home,
+  Printer,
+  CheckSquare,
+  Square
 } from 'lucide-react';
 import { sound } from '../services/sound';
 import { DataStore, DEFAULT_STORE_PICKUP, DEFAULT_PARTNER_SHOPS } from '../services/dataStore';
+import { printOrderInvoice, computeOrderFinancials } from '../utils/printInvoice';
 import InteractiveMap from './InteractiveMap';
 import DigitalInvoice from './DigitalInvoice';
 import AdminServicesTab from './AdminServicesTab';
@@ -228,6 +232,47 @@ export default function AdminDashboard({
   const [adminRingMutedForIds, setAdminRingMutedForIds] = useState([]);
   const [adminServiceMutedForIds, setAdminServiceMutedForIds] = useState([]);
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState(null);
+  const [packedItemsByOrder, setPackedItemsByOrder] = useState(() => {
+    try {
+      const saved = localStorage.getItem('gomart_admin_packed_items_v1');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  const togglePackItem = (orderId, itemKey) => {
+    setPackedItemsByOrder((prev) => {
+      const current = { ...(prev[orderId] || {}) };
+      current[itemKey] = !current[itemKey];
+      const next = { ...prev, [orderId]: current };
+      try {
+        localStorage.setItem('gomart_admin_packed_items_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
+  const togglePackAllOrder = (order) => {
+    const items = order?.items || [];
+    const current = packedItemsByOrder[order.id] || {};
+    const allChecked = items.length > 0 && items.every((item, idx) => Boolean(current[`${item.id || idx}-${idx}`]));
+    const nextOrderMap = {};
+    if (!allChecked) {
+      items.forEach((item, idx) => {
+        nextOrderMap[`${item.id || idx}-${idx}`] = true;
+      });
+    }
+    setPackedItemsByOrder((prev) => {
+      const next = { ...prev, [order.id]: nextOrderMap };
+      try {
+        localStorage.setItem('gomart_admin_packed_items_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
   const [editingPickup, setEditingPickup] = useState(false);
   const [pickupForm, setPickupForm] = useState(() => storePickup || DEFAULT_STORE_PICKUP);
   const [newShopForm, setNewShopForm] = useState({ name: '', formattedAddress: '', phone: '', lat: 6.9271, lng: 79.8612 });
@@ -1225,11 +1270,26 @@ export default function AdminDashboard({
                           </div>
 
                           <button
-                            onClick={() => setSelectedInvoiceOrder(order)}
-                            className="px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                            onClick={() => {
+                              sound.playClick();
+                              setSelectedInvoiceOrder(order);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
                           >
                             <FileText className="w-3.5 h-3.5 text-[#36A84C]" />
-                            <span>Digital Bill</span>
+                            <span>Full Bill & Pack</span>
+                          </button>
+
+                          <button
+                            onClick={() => {
+                              sound.playClick();
+                              printOrderInvoice(order);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-[#F69B19] hover:bg-[#e0890f] text-white font-black text-xs flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+                            title="Print Customer Bill & Packing Slip"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print Bill</span>
                           </button>
 
                           <a
@@ -1341,30 +1401,118 @@ export default function AdminDashboard({
                           </div>
                         </div>
 
-                        {/* Itemized Order Breakdown */}
-                        <div className="space-y-2 text-xs bg-slate-50/70 p-3.5 rounded-2xl border border-slate-100 flex flex-col justify-between">
-                          <div>
-                            <div className="font-bold uppercase text-[11px] text-slate-400 mb-1.5">
-                              Ordered Groceries ({order.items?.length} items)
-                            </div>
-                            <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                              {order.items?.map((item, idx) => (
-                                <div key={idx} className="flex justify-between items-center text-slate-800">
-                                  <span className="font-medium truncate max-w-[150px]">
-                                    {item.quantity}x {item.name}
-                                  </span>
-                                  <span className="font-mono font-bold">
-                                    Rs. {(item.price * item.quantity).toLocaleString()}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
+                        {/* Itemized Packing List & Complete Customer Bill */}
+                        <div className="space-y-2.5 text-xs bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/80 flex flex-col justify-between">
+                          {(() => {
+                            const fin = computeOrderFinancials(order);
+                            const orderPackedMap = packedItemsByOrder[order.id] || {};
+                            const packedCount = fin.items.filter(
+                              (item, idx) => Boolean(orderPackedMap[`${item.id || idx}-${idx}`])
+                            ).length;
 
-                          <div className="pt-2 border-t border-slate-200 flex justify-between items-center font-black text-slate-900 text-sm">
-                            <span>Grand Total:</span>
-                            <span className="text-[#36A84C] text-base">Rs. {order.grandTotal.toLocaleString()}</span>
-                          </div>
+                            return (
+                              <>
+                                <div>
+                                  <div className="flex items-center justify-between gap-2 mb-2">
+                                    <div className="font-bold uppercase text-[11px] text-slate-500">
+                                      Packing List &amp; Bill ({packedCount}/{fin.items.length} packed • {fin.totalUnits} pcs)
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        sound.playClick();
+                                        togglePackAllOrder(order);
+                                      }}
+                                      className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 cursor-pointer"
+                                    >
+                                      {packedCount === fin.items.length && fin.items.length > 0 ? 'Uncheck All' : 'Check All'}
+                                    </button>
+                                  </div>
+
+                                  <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                                    {fin.items.map((item, idx) => {
+                                      const itemKey = `${item.id || idx}-${idx}`;
+                                      const isPacked = Boolean(orderPackedMap[itemKey]);
+                                      const qty = Number(item.quantity || 1);
+                                      const unitPrice = Number(item.price || 0);
+                                      const origPrice = Number(item.originalPrice) > unitPrice ? Number(item.originalPrice) : unitPrice;
+                                      const lineDisc = Math.max(0, (origPrice - unitPrice) * qty);
+
+                                      return (
+                                        <div
+                                          key={itemKey}
+                                          onClick={() => {
+                                            sound.playClick();
+                                            togglePackItem(order.id, itemKey);
+                                          }}
+                                          className={`flex items-start justify-between gap-2 p-1.5 rounded-xl border transition cursor-pointer ${
+                                            isPacked
+                                              ? 'bg-emerald-50/80 border-emerald-200'
+                                              : 'bg-white border-slate-100 hover:border-slate-300'
+                                          }`}
+                                        >
+                                          <div className="flex items-start gap-2 min-w-0">
+                                            {isPacked ? (
+                                              <CheckSquare className="w-4 h-4 text-[#36A84C] shrink-0 mt-0.5" />
+                                            ) : (
+                                              <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                                            )}
+                                            <div className="min-w-0">
+                                              <div className={`font-bold text-slate-800 leading-snug ${isPacked ? 'line-through text-slate-500' : ''}`}>
+                                                <span className="inline-block bg-slate-900 text-white text-[10px] font-black px-1.5 py-0.2 rounded mr-1">
+                                                  {qty}x
+                                                </span>
+                                                {item.name}
+                                              </div>
+                                              <div className="text-[10px] text-slate-500 flex items-center gap-1.5 flex-wrap mt-0.5">
+                                                <span>{item.unit}</span>
+                                                <span>•</span>
+                                                <span>@ Rs. {unitPrice.toLocaleString()}</span>
+                                                {lineDisc > 0 && (
+                                                  <span className="text-[#36A84C] font-extrabold">
+                                                    (-Rs. {lineDisc.toLocaleString()} off)
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </div>
+                                          </div>
+                                          <span className="font-mono font-bold text-slate-900 shrink-0">
+                                            Rs. {(unitPrice * qty).toLocaleString()}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                <div className="pt-2.5 border-t border-slate-200 space-y-1 text-[11px]">
+                                  <div className="flex justify-between text-slate-600">
+                                    <span>Items Subtotal</span>
+                                    <span className="font-semibold">Rs. {fin.subtotalGross.toLocaleString()}</span>
+                                  </div>
+                                  <div className="flex justify-between text-[#36A84C] font-bold">
+                                    <span>Discount</span>
+                                    <span>{fin.effectiveDiscount > 0 ? `- Rs. ${fin.effectiveDiscount.toLocaleString()}` : 'Rs. 0'}</span>
+                                  </div>
+                                  <div className="flex justify-between text-slate-600">
+                                    <span>Delivery Fee</span>
+                                    <span className="font-semibold">
+                                      {fin.deliveryFee === 0 ? 'FREE' : `Rs. ${fin.deliveryFee.toLocaleString()}`}
+                                    </span>
+                                  </div>
+                                  <div className="pt-1.5 border-t border-slate-200 flex justify-between items-center font-black text-slate-900 text-sm">
+                                    <div>
+                                      <div>Grand Total</div>
+                                      <div className="text-[10px] font-semibold text-slate-500">
+                                        {order.paymentMethod}
+                                      </div>
+                                    </div>
+                                    <span className="text-[#36A84C] text-base">Rs. {fin.grandTotal.toLocaleString()}</span>
+                                  </div>
+                                </div>
+                              </>
+                            );
+                          })()}
                         </div>
 
                         {/* Embedded Interactive Map Preview */}
@@ -1738,10 +1886,13 @@ export default function AdminDashboard({
         />
       )}
 
-      {/* Digital Bill Modal */}
+      {/* Digital Bill & Packing Slip Modal */}
       {selectedInvoiceOrder && (
         <DigitalInvoice
           order={selectedInvoiceOrder}
+          isAdminMode={true}
+          packedMap={packedItemsByOrder[selectedInvoiceOrder.id] || {}}
+          onTogglePack={(itemKey) => togglePackItem(selectedInvoiceOrder.id, itemKey)}
           onClose={() => setSelectedInvoiceOrder(null)}
         />
       )}

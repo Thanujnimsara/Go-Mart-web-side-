@@ -29,7 +29,9 @@ export default function CartDrawer({
 }) {
   if (!isOpen) return null;
 
+  const originalSubtotal = cart.reduce((sum, item) => sum + (item.originalPrice || item.price) * item.quantity, 0);
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const totalDiscount = Math.max(0, originalSubtotal - subtotal);
   const isFreeDelivery = subtotal >= FREE_DELIVERY_THRESHOLD;
   const deliveryFee = cart.length === 0 ? 0 : isFreeDelivery ? 0 : STANDARD_DELIVERY_FEE;
   const grandTotal = subtotal + deliveryFee;
@@ -221,8 +223,14 @@ export default function CartDrawer({
               <div className="space-y-1.5 text-xs text-slate-600">
                 <div className="flex justify-between">
                   <span>Subtotal</span>
-                  <span className="font-semibold text-slate-800">Rs. {subtotal.toLocaleString()}</span>
+                  <span className="font-semibold text-slate-800">Rs. {originalSubtotal.toLocaleString()}</span>
                 </div>
+                {totalDiscount > 0 && (
+                  <div className="flex justify-between text-[#36A84C] font-bold">
+                    <span>Product Discounts</span>
+                    <span>- Rs. {totalDiscount.toLocaleString()}</span>
+                  </div>
+                )}
                 <div className="flex justify-between items-center">
                   <span className="flex items-center gap-1">
                     <span>Delivery Fee</span>

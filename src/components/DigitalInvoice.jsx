@@ -1,27 +1,55 @@
-import React from 'react';
-import { 
-  Printer, 
-  Download, 
-  MapPin, 
-  Phone, 
-  Calendar, 
-  Clock, 
-  CheckCircle2, 
-  ExternalLink, 
-  X, 
-  Truck, 
-  Package, 
-  ShoppingBag,
-  FileText
+import React, { useState } from 'react';
+import {
+  Printer,
+  Download,
+  MapPin,
+  Phone,
+  Calendar,
+  Clock,
+  CheckCircle2,
+  ExternalLink,
+  X,
+  Truck,
+  Store,
+  CheckSquare,
+  Square
 } from 'lucide-react';
 import { sound } from '../services/sound';
+import { computeOrderFinancials, printOrderInvoice } from '../utils/printInvoice';
 
-export default function DigitalInvoice({ order, onClose }) {
+export default function DigitalInvoice({
+  order,
+  onClose,
+  isAdminMode = false,
+  packedMap = {},
+  onTogglePack,
+}) {
+  const [localPacked, setLocalPacked] = useState({});
   if (!order) return null;
+
+  const {
+    items,
+    subtotalGross,
+    effectiveDiscount,
+    deliveryFee,
+    grandTotal,
+    totalUnits,
+  } = computeOrderFinancials(order);
+
+  const isItemPacked = (key) => (onTogglePack ? Boolean(packedMap[key]) : Boolean(localPacked[key]));
+  const toggleItemPacked = (key) => {
+    sound.playClick();
+    if (onTogglePack) {
+      onTogglePack(key);
+    } else {
+      setLocalPacked((prev) => ({ ...prev, [key]: !prev[key] }));
+    }
+  };
+  const packedCount = items.filter((item, i) => isItemPacked(`${item.id || i}-${i}`)).length;
 
   const handlePrint = () => {
     sound.playClick();
-    window.print();
+    printOrderInvoice(order);
   };
 
   const formattedDate = new Date(order.createdAt || Date.now()).toLocaleDateString('en-GB', {
@@ -45,7 +73,7 @@ export default function DigitalInvoice({ order, onClose }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm overflow-y-auto animate-in fade-in">
       <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200 my-6">
-        
+
         {/* Top Control Bar (Hidden when printing) */}
         <div className="no-print bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -74,7 +102,7 @@ export default function DigitalInvoice({ order, onClose }) {
 
         {/* PRINTABLE BILL CONTAINER */}
         <div id="printable-invoice" className="p-6 sm:p-8 space-y-6 bg-white text-slate-800">
-          
+
           {/* Invoice Header */}
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-200 pb-6">
             <div className="flex items-center gap-3">
@@ -131,20 +159,18 @@ export default function DigitalInvoice({ order, onClose }) {
                 return (
                   <div key={step} className="flex flex-col items-center">
                     <div
-                      className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs mb-1 transition ${
-                        isCurrent
-                          ? 'bg-[#F69B19] text-white ring-4 ring-[#F69B19]/25 shadow-xs'
-                          : isPassed
+                      className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs mb-1 transition ${isCurrent
+                        ? 'bg-[#F69B19] text-white ring-4 ring-[#F69B19]/25 shadow-xs'
+                        : isPassed
                           ? 'bg-[#36A84C] text-white'
                           : 'bg-slate-200 text-slate-500'
-                      }`}
+                        }`}
                     >
                       {idx + 1}
                     </div>
                     <span
-                      className={`text-[11px] font-bold leading-tight ${
-                        isCurrent ? 'text-[#F69B19]' : isPassed ? 'text-[#36A84C]' : 'text-slate-400'
-                      }`}
+                      className={`text-[11px] font-bold leading-tight ${isCurrent ? 'text-[#F69B19]' : isPassed ? 'text-[#36A84C]' : 'text-slate-400'
+                        }`}
                     >
                       {step}
                     </span>
@@ -206,13 +232,42 @@ export default function DigitalInvoice({ order, onClose }) {
                 <MapPin className="w-4 h-4 text-[#36A84C] shrink-0 mt-0.5" />
                 <span>
                   {order.location.houseNo ? `${order.location.houseNo}, ` : ''}
+                  {order.location.streetAddress ? `${order.location.streetAddress}, ` : ''}
                   {order.location.formattedAddress}
                 </span>
               </div>
 
               <div className="font-mono text-[11px] text-[#36A84C] bg-white p-1.5 rounded-lg border border-slate-200">
-                Latitude: {order.location.lat.toFixed(5)} | Longitude: {order.location.lng.toFixed(5)}
+                Drop GPS: {order.location.lat.toFixed(5)} | Longitude: {order.location.lng.toFixed(5)}
               </div>
+
+              {order.customerLiveLocation?.lat && order.hasDifferentDeliveryAddress && (
+                <div className="text-[11px] text-sky-900 bg-sky-50 border border-sky-200 rounded-lg p-1.5">
+                  <strong>Customer Live GPS:</strong> {order.customerLiveLocation.formattedAddress} (
+                  {Number(order.customerLiveLocation.lat).toFixed(5)},{' '}
+                  {Number(order.customerLiveLocation.lng).toFixed(5)})
+                </div>
+              )}
+
+              {(order.pickupLocation?.name || order.assignedRider?.name) && (
+                <div className="text-[11px] text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg p-1.5 space-y-0.5">
+                  {order.pickupLocation?.name && (
+                    <div className="flex items-center gap-1 font-bold">
+                      <Store className="w-3 h-3 shrink-0" />
+                      <span>Pickup Hub: {order.pickupLocation.name}</span>
+                    </div>
+                  )}
+                  {order.assignedRider?.name && (
+                    <div className="flex items-center gap-1 font-bold">
+                      <Truck className="w-3 h-3 shrink-0" />
+                      <span>
+                        Rider: {order.assignedRider.name}
+                        {order.assignedRider.phone ? ` (${order.assignedRider.phone})` : ''}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {order.location.landmark && (
                 <div className="text-slate-600">
@@ -227,36 +282,95 @@ export default function DigitalInvoice({ order, onClose }) {
             </div>
           </div>
 
+          {/* Admin Packing Progress Banner */}
+          {isAdminMode && (
+            <div className="no-print flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-blue-50 border border-blue-200 text-xs">
+              <span className="font-extrabold text-blue-900">
+                Admin Packing Checklist: {packedCount} / {items.length} items packed ({totalUnits} total qty)
+              </span>
+              <span className="font-bold text-blue-700">
+                Tap boxes below as you pack items
+              </span>
+            </div>
+          )}
+
           {/* Itemized Table */}
-          <div className="border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="border border-slate-200 rounded-2xl overflow-hidden overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-100/80 text-slate-700 font-bold border-b border-slate-200">
                 <tr>
+                  {isAdminMode && <th className="py-2.5 px-3 text-center w-10">Pack</th>}
                   <th className="py-2.5 px-4">Item Description</th>
                   <th className="py-2.5 px-3">Unit</th>
                   <th className="py-2.5 px-3 text-center">Qty</th>
                   <th className="py-2.5 px-3 text-right">Unit Price</th>
+                  <th className="py-2.5 px-3 text-right">Discount</th>
                   <th className="py-2.5 px-4 text-right">Total</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {order.items.map((item, i) => (
-                  <tr key={i} className="hover:bg-slate-50/50">
-                    <td className="py-3 px-4 font-semibold text-slate-900">
-                      {item.name}
-                    </td>
-                    <td className="py-3 px-3 text-slate-500">{item.unit}</td>
-                    <td className="py-3 px-3 text-center font-bold text-slate-800">
-                      {item.quantity}
-                    </td>
-                    <td className="py-3 px-3 text-right text-slate-600">
-                      Rs. {item.price.toLocaleString()}
-                    </td>
-                    <td className="py-3 px-4 text-right font-black text-slate-900">
-                      Rs. {(item.price * item.quantity).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
+                {items.map((item, i) => {
+                  const key = `${item.id || i}-${i}`;
+                  const checked = isItemPacked(key);
+                  const qty = Number(item.quantity || 1);
+                  const unitPrice = Number(item.price || 0);
+                  const origPrice = Number(item.originalPrice) > unitPrice ? Number(item.originalPrice) : unitPrice;
+                  const lineDiscount = Math.max(0, (origPrice - unitPrice) * qty);
+                  const pct = Number(item.discountPercent || 0);
+
+                  return (
+                    <tr
+                      key={key}
+                      onClick={isAdminMode ? () => toggleItemPacked(key) : undefined}
+                      className={`hover:bg-slate-50/60 ${
+                        isAdminMode ? 'cursor-pointer' : ''
+                      } ${isAdminMode && checked ? 'bg-emerald-50/60' : ''}`}
+                    >
+                      {isAdminMode && (
+                        <td className="py-3 px-3 text-center">
+                          {checked ? (
+                            <CheckSquare className="w-4 h-4 text-[#36A84C] mx-auto" />
+                          ) : (
+                            <Square className="w-4 h-4 text-slate-400 mx-auto" />
+                          )}
+                        </td>
+                      )}
+                      <td className="py-3 px-4">
+                        <div className={`font-semibold text-slate-900 ${isAdminMode && checked ? 'line-through text-slate-500' : ''}`}>
+                          {item.name}
+                        </div>
+                        {item.sinhalaName && (
+                          <div className="text-[11px] text-slate-500">{item.sinhalaName}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-slate-500 font-medium">{item.unit}</td>
+                      <td className="py-3 px-3 text-center font-black text-slate-900">
+                        {qty}
+                      </td>
+                      <td className="py-3 px-3 text-right text-slate-600">
+                        <div>Rs. {unitPrice.toLocaleString()}</div>
+                        {origPrice > unitPrice && (
+                          <div className="text-[10px] text-slate-400 line-through">
+                            Rs. {origPrice.toLocaleString()}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right text-[#36A84C] font-bold">
+                        {lineDiscount > 0 ? (
+                          <div>
+                            <div>- Rs. {lineDiscount.toLocaleString()}</div>
+                            {pct > 0 && <div className="text-[10px]">({pct}% OFF)</div>}
+                          </div>
+                        ) : (
+                          <span className="text-slate-300">-</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right font-black text-slate-900">
+                        Rs. {(unitPrice * qty).toLocaleString()}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -266,33 +380,31 @@ export default function DigitalInvoice({ order, onClose }) {
             <div className="space-y-1 text-xs text-slate-500 max-w-xs">
               <p className="font-semibold text-slate-700">Thank you for ordering with Go Mart!</p>
               <p>
-                Freshness Guaranteed. If any item is damaged or missing, please contact our 24/7 hotline with your Order ID within 2 hours.
+                Freshness Guaranteed. Total Items: {items.length} ({totalUnits} units). Contact our 24/7 hotline within 2 hours for support.
               </p>
             </div>
 
-            <div className="w-full sm:w-64 space-y-2 bg-slate-50 p-4 rounded-2xl border border-slate-200/80 text-xs">
+            <div className="w-full sm:w-72 space-y-2 bg-slate-50 p-4 rounded-2xl border border-slate-200/80 text-xs">
               <div className="flex justify-between text-slate-600">
-                <span>Items Subtotal</span>
-                <span className="font-semibold">Rs. {order.subtotal.toLocaleString()}</span>
+                <span>Items Subtotal ({totalUnits} pcs)</span>
+                <span className="font-semibold">Rs. {subtotalGross.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between text-[#36A84C] font-bold">
+                <span>Total Discount</span>
+                <span>{effectiveDiscount > 0 ? `- Rs. ${effectiveDiscount.toLocaleString()}` : 'Rs. 0'}</span>
               </div>
               <div className="flex justify-between text-slate-600">
                 <span>Delivery Charge</span>
                 <span className="font-semibold">
-                  {order.deliveryFee === 0 ? 'FREE' : `Rs. ${order.deliveryFee}`}
+                  {deliveryFee === 0 ? 'FREE' : `Rs. ${deliveryFee.toLocaleString()}`}
                 </span>
               </div>
-              {order.discount > 0 && (
-                <div className="flex justify-between text-[#36A84C] font-semibold">
-                  <span>Special Discount</span>
-                  <span>- Rs. {order.discount.toLocaleString()}</span>
-                </div>
-              )}
               <div className="flex justify-between text-base font-black text-slate-900 pt-2 border-t border-slate-200">
                 <span>Grand Total</span>
-                <span className="text-[#36A84C]">Rs. {order.grandTotal.toLocaleString()}</span>
+                <span className="text-[#36A84C]">Rs. {grandTotal.toLocaleString()}</span>
               </div>
               <div className="text-[10px] text-slate-500 text-right pt-0.5 font-medium">
-                Payment Status: {order.paymentStatus}
+                {order.paymentMethod} • {order.paymentStatus}
               </div>
             </div>
           </div>

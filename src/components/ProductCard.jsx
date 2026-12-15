@@ -32,7 +32,12 @@ export default function ProductCard({
   }, [variantConfig, customActive, customAmount, customUnit, selectedKey]);
 
   const displayUnit = activeVariant ? activeVariant.label : product.unit;
-  const displayPrice = activeVariant ? activeVariant.price : product.price;
+  const baseUnitPrice = activeVariant ? activeVariant.price : product.price;
+  const activeDiscountPercent = Number(product.discountPercent) || 0;
+  const displayPrice =
+    activeDiscountPercent > 0
+      ? Math.round(baseUnitPrice * (1 - activeDiscountPercent / 100))
+      : baseUnitPrice;
   const cartItemId =
     !variantConfig || !activeVariant || activeVariant.isDefault
       ? product.id
@@ -68,6 +73,8 @@ export default function ProductCard({
       baseProductId: product.id,
       unit: displayUnit,
       price: displayPrice,
+      originalPrice: baseUnitPrice,
+      discountPercent: activeDiscountPercent,
     });
   };
 
@@ -254,8 +261,15 @@ export default function ProductCard({
           <div className="text-[10px] text-slate-400 font-semibold uppercase leading-none">
             {variantConfig ? displayUnit : 'Price'}
           </div>
-          <div className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-            Rs. {displayPrice.toLocaleString()}
+          <div className="flex items-baseline gap-1.5 flex-wrap">
+            <span className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
+              Rs. {displayPrice.toLocaleString()}
+            </span>
+            {activeDiscountPercent > 0 && baseUnitPrice > displayPrice && (
+              <span className="text-[11px] font-semibold text-slate-400 line-through">
+                Rs. {baseUnitPrice.toLocaleString()}
+              </span>
+            )}
           </div>
         </div>
 

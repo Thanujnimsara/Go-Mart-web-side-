@@ -137,7 +137,9 @@ export default function CheckoutModal({
 
   if (!isOpen) return null;
 
+  const originalSubtotal = cart.reduce((sum, item) => sum + (item.originalPrice || item.price) * item.quantity, 0);
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const totalDiscount = Math.max(0, originalSubtotal - subtotal);
   const deliveryFee = subtotal >= 3500 ? 0 : 250;
   const grandTotal = subtotal + deliveryFee;
 
@@ -286,14 +288,17 @@ export default function CheckoutModal({
         items: cart.map((item) => ({
           id: item.id,
           name: item.name,
+          sinhalaName: item.sinhalaName || '',
           price: item.price,
+          originalPrice: item.originalPrice || item.price,
+          discountPercent: Number(item.discountPercent) || 0,
           unit: item.unit,
           quantity: item.quantity,
           image: item.image,
         })),
-        subtotal,
+        subtotal: originalSubtotal,
         deliveryFee,
-        discount: 0,
+        discount: totalDiscount,
         grandTotal,
         paymentMethod: paymentMethod === 'cod' ? 'Cash on Delivery (COD)' : 'Bank Transfer / Card',
         paymentStatus: paymentMethod === 'cod' ? 'Pending (Pay on Delivery)' : bankSlipUploaded ? 'Slip Attached (Pending Review)' : 'Paid Online',
@@ -873,8 +878,14 @@ export default function CheckoutModal({
             <div className="space-y-1 text-xs text-slate-600">
               <div className="flex justify-between">
                 <span>Items Subtotal</span>
-                <span>Rs. {subtotal.toLocaleString()}</span>
+                <span>Rs. {originalSubtotal.toLocaleString()}</span>
               </div>
+              {totalDiscount > 0 && (
+                <div className="flex justify-between text-[#36A84C] font-bold">
+                  <span>Discount Applied</span>
+                  <span>- Rs. {totalDiscount.toLocaleString()}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span>Delivery Fee</span>
                 <span>{deliveryFee === 0 ? 'FREE (Orders over Rs. 3,500)' : `Rs. ${deliveryFee}`}</span>
