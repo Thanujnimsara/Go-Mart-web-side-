@@ -165,12 +165,6 @@ export default function RiderAuthPortal({ onAuthSuccess, onBackToStore }) {
     return d.name.toLowerCase().includes(q) || d.sinhala.includes(q);
   });
 
-  const selectedDistrictObj =
-    SRI_LANKA_DISTRICTS.find((d) => d.name === formData.operatingZone) || {
-      name: formData.operatingZone || 'Colombo',
-      sinhala: '',
-    };
-
   const [loginData, setLoginData] = useState({
     identifier: '',
     password: '',
@@ -206,6 +200,12 @@ export default function RiderAuthPortal({ onAuthSuccess, onBackToStore }) {
     accountNumber: '',
     agreedTerms: false,
   });
+
+  const selectedDistrictObj =
+    SRI_LANKA_DISTRICTS.find((d) => d.name === formData.operatingZone) || {
+      name: formData.operatingZone || 'Colombo',
+      sinhala: '',
+    };
 
   const updateField = (key, val) => {
     setFormData((prev) => ({ ...prev, [key]: val }));
