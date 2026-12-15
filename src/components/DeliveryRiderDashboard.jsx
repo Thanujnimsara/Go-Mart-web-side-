@@ -67,6 +67,8 @@ export default function DeliveryRiderDashboard({
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState(null);
   const [activeTab, setActiveTab] = useState('available'); // 'available' | 'active' | 'history' | 'profile'
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [autoOpenMaps, setAutoOpenMaps] = useState(true);
+  const [navAlertBanner, setNavAlertBanner] = useState(null);
   const [snoozedPingIds, setSnoozedPingIds] = useState([]);
   const [checkedOrderItems, setCheckedOrderItems] = useState({});
   const [handoverNotesMap, setHandoverNotesMap] = useState({});
@@ -199,17 +201,30 @@ export default function DeliveryRiderDashboard({
     vehiclePlateNumber: currentRider.vehiclePlateNumber,
   };
 
+  const launchGoogleMapsNavigation = (lat, lng, label) => {
+    if (lat == null || lng == null || Number.isNaN(Number(lat)) || Number.isNaN(Number(lng))) return;
+    const url = `https://www.google.com/maps/dir/?api=1&destination=${Number(lat)},${Number(lng)}&travelmode=driving`;
+    if (!autoOpenMaps) {
+      setNavAlertBanner({ label, url, manualOnly: true });
+      return;
+    }
+    const win = window.open(url, '_blank', 'noopener,noreferrer');
+    setNavAlertBanner({ label, url, blocked: !win });
+  };
+
   const handleAcceptOrder = (order) => {
+    const pickup = getOrderPickup(order);
     sound.stopUberOrderRing();
     sound.playSuccessChime();
     onUpdateOrderStatus(
       order.id,
       'Packing',
-      `Accepted by ${currentRider.fullName} — heading to ${getOrderPickup(order).name}`,
+      `Accepted by ${currentRider.fullName} — heading to ${pickup.name}`,
       riderSummary,
       { deliveryStage: 'accepted_to_pickup' }
     );
     setActiveTab('active');
+    launchGoogleMapsNavigation(pickup.lat, pickup.lng, `Route to Shop: ${pickup.name}`);
   };
 
   const handleDeclineOrder = (order) => {
@@ -243,6 +258,11 @@ export default function DeliveryRiderDashboard({
         `Picked up from ${pickup.name} by ${currentRider.fullName} (${currentRider.vehiclePlateNumber})`,
         riderSummary,
         { deliveryStage: 'picked_up' }
+      );
+      launchGoogleMapsNavigation(
+        order.location?.lat,
+        order.location?.lng,
+        `Route to Customer: ${order.location?.deliveryLabel || order.customer?.name || order.id} (${order.location?.formattedAddress || ''})`
       );
     } else if (nextStage === 'arrived_at_customer') {
       sound.playClick();
@@ -326,6 +346,21 @@ export default function DeliveryRiderDashboard({
           </div>
 
           <div className="flex items-center gap-2 self-end sm:self-center flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                setAutoOpenMaps((prev) => !prev);
+              }}
+              className={`px-2.5 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1 transition cursor-pointer ${
+                autoOpenMaps ? 'bg-sky-500 text-white hover:bg-sky-600' : 'bg-white/15 text-slate-200 hover:bg-white/25'
+              }`}
+              title="Automatically open Google Maps Directions on Accept Order & Picked Up"
+            >
+              <Navigation className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{autoOpenMaps ? 'Auto-Maps ON' : 'Auto-Maps OFF'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -577,6 +612,45 @@ export default function DeliveryRiderDashboard({
           </div>
         </div>
 
+        {/* Active Google Maps Navigation Prompt Banner */}
+        {navAlertBanner && (
+          <div className="p-3.5 rounded-2xl bg-sky-950 text-white border border-sky-700 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Navigation className="w-4 h-4 text-sky-400 shrink-0 mt-0.5 animate-pulse" />
+              <div className="min-w-0">
+                <div className="font-black text-sky-200">
+                  {navAlertBanner.blocked
+                    ? 'Popup blocked by browser — tap Open Google Maps below:'
+                    : navAlertBanner.manualOnly
+                    ? 'Navigation Ready (Auto-Maps OFF):'
+                    : 'Google Maps Directions Opened:'}
+                </div>
+                <div className="text-white font-semibold truncate">{navAlertBanner.label}</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+              <a
+                href={navAlertBanner.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-xl bg-[#36A84C] hover:bg-[#2d8d3f] text-white font-black flex items-center gap-1.5 shadow-sm"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                <span>Open Google Maps</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setNavAlertBanner(null)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer"
+                aria-label="Dismiss navigation alert"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Navigation Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto border-b border-slate-200 pb-2">
           <button
@@ -736,9 +810,9 @@ export default function DeliveryRiderDashboard({
                 const pickup = getOrderPickup(order);
                 const stage = getEffectiveStage(order);
                 const distKm = calcDistanceKm(pickup.lat, pickup.lng, order.location?.lat, order.location?.lng);
-                const pickupMapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${pickup.lat},${pickup.lng}`;
-                const dropMapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${order.location.lat},${order.location.lng}`;
-                const fullRouteMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${pickup.lat},${pickup.lng}&destination=${order.location.lat},${order.location.lng}`;
+                const pickupMapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${pickup.lat},${pickup.lng}&travelmode=driving`;
+                const dropMapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${order.location.lat},${order.location.lng}&travelmode=driving`;
+                const fullRouteMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${pickup.lat},${pickup.lng}&destination=${order.location.lat},${order.location.lng}&travelmode=driving`;
                 const isCOD = order.paymentMethod?.toLowerCase().includes('cash');
                 const canAct = isOnline && !isSuspended;
                 const currentStageObj = UBER_STAGES.find((s) => s.key === stage);
